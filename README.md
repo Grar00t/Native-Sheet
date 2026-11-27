@@ -1,4 +1,4 @@
-# KHZ Sheet
+# Native Sheet
 Local-first spreadsheet engine with a C11 native core, exact representable rational arithmetic, native formula evaluation/dependencies, predecessor-linked SHA-256 cell proofs, optional system SQLite ledger, narrow XLSX support, .NET 8 P/Invoke bindings and a Windows WPF client.
 
 ## Implemented boundaries
