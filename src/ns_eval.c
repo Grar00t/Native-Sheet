@@ -151,16 +151,23 @@ static void clip_ref(NsSheet *s, const NsRef *r, uint32_t *r2, uint32_t *c2)
     if (*c2 > mc) *c2 = NS_MAX(mc, r->c1);
 }
 
+bool ns_ref_extent(NsEval *e, const NsRef *r, NsSheet **s, uint32_t *r2, uint32_t *c2, NsErr *err)
+{
+    *s = ns_book_sheet_by_id(e->book, r->sheet_id);
+    if (!*s) { *err = NE_REF; return false; }
+    clip_ref(*s, r, r2, c2);
+    uint64_t n = (uint64_t)(*r2 - r->r1 + 1) * (*c2 - r->c1 + 1);
+    if (n > 20000000u) { *err = NE_NUM; return false; }
+    return true;
+}
+
 NsArray *ns_to_array(NsEval *e, NsValue v, NsErr *err)
 {
     if (v.t == NV_ARR) return v.a;
     if (v.t == NV_REF) {
-        NsSheet *s = ns_book_sheet_by_id(e->book, v.r->sheet_id);
-        if (!s) { *err = NE_REF; return NULL; }
+        NsSheet *s;
         uint32_t r2, c2;
-        clip_ref(s, v.r, &r2, &c2);
-        uint64_t n = (uint64_t)(r2 - v.r->r1 + 1) * (c2 - v.r->c1 + 1);
-        if (n > 20000000u) { *err = NE_NUM; return NULL; }
+        if (!ns_ref_extent(e, v.r, &s, &r2, &c2, err)) return NULL;
         NsArray *arr = ns_array_new(e->arena, r2 - v.r->r1 + 1, c2 - v.r->c1 + 1);
         for (uint32_t r = v.r->r1; r <= r2; r++) {
             if (!s->nspills && (r >= s->nrows || !s->rows[r].n)) continue;

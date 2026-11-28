@@ -54,6 +54,15 @@
 =LOOKUP(5,{4.14,4.19,5.17,5.77,6.39},{"red","orange","yellow","green","blue"}) => "orange"
 =LOOKUP(0,{4.14,4.19},{"red","orange"}) => #N/A
 =LOOKUP("C",{"a","b","c";1,2,3}) => 3
+=LOOKUP(150,E1:E3,F1:F3) => "D"
+=LOOKUP(250,E1:F3) => "B"
+=LOOKUP("Bob",A2:C2) => "Ann"
+=VLOOKUP("Dan",A:C,3,FALSE) => 55000
+=MATCH("Dan",A:A,0) => 5
+=XLOOKUP("Ops",B:B,A:A) => "Dan"
+=VLOOKUP({"Bob";"Dan"},A2:C5,3,FALSE) => {61000;55000}
+=MATCH({200,0},E1:E3,0) => {3,1}
+=VLOOKUP("Ann",A2:C5,0,FALSE) => #VALUE!
 =INDEX(A1:C5,3,2) => "IT"
 =INDEX({1,2;3,4},0,2) => {2;4}
 =INDEX({1,2;3,4},2,0) => {3,4}

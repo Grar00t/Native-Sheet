@@ -84,8 +84,11 @@ static void name_free(NsName *n)
 void ns_book_free(NsBook *b)
 {
     if (!b) return;
+    ns_deps_free(b); /* first, so freeing each formula skips unindexing it */
     for (size_t i = 0; i < b->nsheets; i++) sheet_free(b, b->sheets[i]);
     free(b->sheets);
+    free(b->dirty);
+    free(b->volatiles);
     for (size_t i = 0; i < b->nnames; i++) name_free(b->names[i]);
     free(b->names);
     free(b->styles);
@@ -445,8 +448,7 @@ bool ns_set_formula(NsBook *b, NsSheet *s, uint32_t r, uint32_t c, const char *t
     cell = ns_cell_get(s, r, c);
     cell->f = f;
     ns_formula_update_deps(b, f);
-    f->flags |= NS_F_DIRTY;
-    s->ndirty++;
+    ns_formula_mark_dirty(b, f);
     ns_mark_changed(b, s->id, r, c, r, c);
     return true;
 }

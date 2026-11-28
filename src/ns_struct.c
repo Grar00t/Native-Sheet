@@ -51,8 +51,12 @@ static void adjust_merges(NsBook *b, NsSheet *s, const NsAdjust *adj)
     }
 }
 
+/* After references were rewritten and formulas moved, every formula's
+ * precedents are collected again: the trees changed, and structured
+ * references depend on the formula's row. */
 static void finish_structural(NsBook *b)
 {
+    for (size_t i = 0; i < b->nformulas; i++) ns_formula_update_deps(b, b->formulas[i]);
     ns_mark_all_dirty(b);
     b->version++;
 }
@@ -286,7 +290,7 @@ static void attach_cells(NsBook *b, NsSheet *s, Moved *list, size_t n, int64_t d
         if (dst->f) {
             if (dst->f->sheet != s && dst->f->sheet->colformulas) dst->f->sheet->colformulas[dst->f->col]--;
             if (dst->f->sheet != s && s->colformulas) s->colformulas[c]++;
-            dst->f->sheet = s;
+            ns_formula_set_sheet(dst->f, s);
             dst->f->row = (uint32_t)r;
             dst->f->col = (uint32_t)c;
         }

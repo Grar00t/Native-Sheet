@@ -80,12 +80,13 @@ the embedded copy, so edits only need a browser reload.
 
 ## Tests
 
-`ctest` runs six suites:
+`ctest` runs seven suites:
 
 | Test       | Source                   | Covers |
 |------------|--------------------------|--------|
-| `formulas` | `tests/test_formulas.c`, `tests/formulas/*.txt` | 1,200+ formula cases; fails if any registered worksheet function has no test |
+| `formulas` | `tests/test_formulas.c`, `tests/formulas/*.txt` | 1,000+ formula cases; fails if any registered worksheet function has no test |
 | `engine`   | `tests/test_engine.c`    | Storage, recalculation order, cycles, spills, structural edits, undo snapshots |
+| `recalc`   | `tests/test_recalc.c`    | Random edit sequences checked cell by cell against a full recalculation; an edit in a 100,000-formula sheet must reach only its readers |
 | `io`       | `tests/test_io.c`        | DEFLATE, ZIP, XML, CSV, XLSX round trips and malformed input |
 | `app`      | `tests/test_app.c`       | Every feature command through the JSON API (sort, filter, PivotTables, Solver, analysis tools, queries, tables, names, rules, protection, macros, …) |
 | `server`   | `tests/test_server.c`    | Host/Origin/token policy, path validation, HTTP parsing limits over a real socket |
@@ -108,7 +109,8 @@ src/          engine, file formats, features, command API, HTTP server, CLI
   ns_struct.c   insert/delete/shift/copy/move, snapshots for undo
   ns_parse.c    formula tokenizer, parser, serializer, reference adjustment
   ns_eval.c     evaluator: arrays, references, LAMBDA, structured references
-  ns_calc.c     dependency tracking, dirty propagation, recalculation, spills
+  ns_calc.c     dirty propagation, evaluation order, recalculation, spills
+  ns_deps.c     dependency index: which formulas read a changed area
   ns_numfmt.c   number format rendering
   ns_func.c fn_*.c  461 worksheet functions
   ns_deflate.c ns_zip.c ns_xml.c ns_csv.c ns_xlsx_read.c ns_xlsx_write.c

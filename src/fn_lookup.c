@@ -26,20 +26,65 @@ static bool has_wild(NsValue v)
     return v.t == NV_STR && (memchr(v.s->s, '*', v.s->len) || memchr(v.s->s, '?', v.s->len) || memchr(v.s->s, '~', v.s->len));
 }
 
-/* Vector access over a 1-D view of an array. */
+/* A lookup argument: an array, or a reference read in place. Reading in
+ * place means a search touches only the cells it compares, where copying the
+ * table first costs every cell on every call. */
 typedef struct {
-    NsArray *a;
-    bool     by_col; /* vector runs along columns (a row vector) */
-    uint32_t fixed;  /* row or column index of the vector */
-    uint32_t n;
+    NsArray *a; /* the values, or NULL for a reference */
+    NsEval  *e;
+    NsSheet *s;
+    uint32_t r0, c0; /* top-left cell of a reference */
+    uint32_t rows, cols;
+} Grid;
+
+static NsValue grid_at(const Grid *g, uint32_t r, uint32_t c)
+{
+    return g->a ? NS_AT(g->a, r, c) : ns_cell_value_eval(g->e, g->s, g->r0 + r, g->c0 + c);
+}
+
+static bool grid_of(NsEval *e, NsValue v, Grid *g, NsErr *err)
+{
+    memset(g, 0, sizeof *g);
+    g->e = e;
+    if (v.t == NV_REF) {
+        uint32_t r2, c2;
+        if (!ns_ref_extent(e, v.r, &g->s, &r2, &c2, err)) return false;
+        g->r0 = v.r->r1;
+        g->c0 = v.r->c1;
+        g->rows = r2 - v.r->r1 + 1;
+        g->cols = c2 - v.r->c1 + 1;
+        return true;
+    }
+    g->a = ns_to_array(e, v, err);
+    if (!g->a) return false;
+    g->rows = g->a->rows;
+    g->cols = g->a->cols;
+    return true;
+}
+
+static bool grid_is_vector(const Grid *g) { return g->rows == 1 || g->cols == 1; }
+
+#define GRID(i, name)                                                   \
+    Grid name;                                                          \
+    do {                                                                \
+        NsErr e_ = NE_VALUE;                                            \
+        if (!grid_of(e, argv[i], &name, &e_)) return nv_err(e_);        \
+    } while (0)
+
+/* Vector access over a 1-D view of a grid. */
+typedef struct {
+    const Grid *g;
+    bool        by_col; /* vector runs along columns (a row vector) */
+    uint32_t    fixed;  /* row or column index of the vector */
+    uint32_t    n;
 } Vec;
 
-static NsValue vec_at(const Vec *v, uint32_t i) { return v->by_col ? NS_AT(v->a, v->fixed, i) : NS_AT(v->a, i, v->fixed); }
+static NsValue vec_at(const Vec *v, uint32_t i) { return v->by_col ? grid_at(v->g, v->fixed, i) : grid_at(v->g, i, v->fixed); }
 
-static Vec vec_of(NsArray *a)
+static Vec vec_of(const Grid *g)
 {
-    Vec v = {a, a->rows == 1 && a->cols > 1, 0, 0};
-    v.n = v.by_col ? a->cols : a->rows;
+    Vec v = {g, g->rows == 1 && g->cols > 1, 0, 0};
+    v.n = v.by_col ? g->cols : g->rows;
     return v;
 }
 
@@ -125,43 +170,43 @@ static NsArray *arr(NsEval *e, NsValue v, NsErr *err) { return ns_to_array(e, v,
 FN(f_vlookup)
 {
     NsValue x = ns_scalar(e, argv[0]);
-    ARR(1, t);
+    GRID(1, t);
     NUM(2, col);
     OBOOL(3, approx, true);
     col = trunc(col);
     if (col < 1) return nv_err(NE_VALUE);
-    if (col > t->cols) return nv_err(NE_REF);
+    if (col > t.cols) return nv_err(NE_REF);
     if (x.t == NV_ERR) return x;
-    Vec v = {t, false, 0, t->rows};
+    Vec v = {&t, false, 0, t.rows};
     long i = approx ? bsearch_approx(&v, x, false) : xmatch_index(&v, x, 2, 1);
     if (i < 0) return nv_err(NE_NA);
-    return NS_AT(t, i, (uint32_t)col - 1);
+    return grid_at(&t, (uint32_t)i, (uint32_t)col - 1);
 }
 
 FN(f_hlookup)
 {
     NsValue x = ns_scalar(e, argv[0]);
-    ARR(1, t);
+    GRID(1, t);
     NUM(2, row);
     OBOOL(3, approx, true);
     row = trunc(row);
     if (row < 1) return nv_err(NE_VALUE);
-    if (row > t->rows) return nv_err(NE_REF);
+    if (row > t.rows) return nv_err(NE_REF);
     if (x.t == NV_ERR) return x;
-    Vec v = {t, true, 0, t->cols};
+    Vec v = {&t, true, 0, t.cols};
     long i = approx ? bsearch_approx(&v, x, false) : xmatch_index(&v, x, 2, 1);
     if (i < 0) return nv_err(NE_NA);
-    return NS_AT(t, (uint32_t)row - 1, i);
+    return grid_at(&t, (uint32_t)row - 1, (uint32_t)i);
 }
 
 FN(f_match)
 {
     NsValue x = ns_scalar(e, argv[0]);
-    ARR(1, a);
+    GRID(1, a);
     ONUM(2, type, 1);
-    if (!ns_is_vector(a)) return nv_err(NE_NA);
+    if (!grid_is_vector(&a)) return nv_err(NE_NA);
     if (x.t == NV_ERR) return x;
-    Vec v = vec_of(a);
+    Vec v = vec_of(&a);
     long i;
     if (type == 0) i = xmatch_index(&v, x, 2, 1);
     else i = bsearch_approx(&v, x, type < 0);
@@ -172,13 +217,13 @@ FN(f_match)
 FN(f_xmatch)
 {
     NsValue x = ns_scalar(e, argv[0]);
-    ARR(1, a);
+    GRID(1, a);
     ONUM(2, mm, 0);
     ONUM(3, sm, 1);
-    if (!ns_is_vector(a)) return nv_err(NE_VALUE);
+    if (!grid_is_vector(&a)) return nv_err(NE_VALUE);
     if ((mm != 0 && mm != -1 && mm != 1 && mm != 2) || (sm != 1 && sm != -1 && sm != 2 && sm != -2)) return nv_err(NE_VALUE);
     if (x.t == NV_ERR) return x;
-    Vec v = vec_of(a);
+    Vec v = vec_of(&a);
     long i = xmatch_index(&v, x, (int)mm, (int)sm);
     if (i < 0) return nv_err(NE_NA);
     return nv_num((double)i + 1);
@@ -187,57 +232,57 @@ FN(f_xmatch)
 FN(f_xlookup)
 {
     NsValue x = ns_scalar(e, argv[0]);
-    ARR(1, la);
-    ARR(2, ra);
+    GRID(1, la);
+    GRID(2, ra);
     ONUM(4, mm, 0);
     ONUM(5, sm, 1);
-    if (!ns_is_vector(la)) return nv_err(NE_VALUE);
+    if (!grid_is_vector(&la)) return nv_err(NE_VALUE);
     if ((mm != 0 && mm != -1 && mm != 1 && mm != 2) || (sm != 1 && sm != -1 && sm != 2 && sm != -2)) return nv_err(NE_VALUE);
     if (x.t == NV_ERR) return x;
-    Vec v = vec_of(la);
+    Vec v = vec_of(&la);
     bool vertical = !v.by_col;
-    if (vertical && ra->rows != la->rows) return nv_err(NE_VALUE);
-    if (!vertical && ra->cols != la->cols) return nv_err(NE_VALUE);
+    if (vertical && ra.rows != la.rows) return nv_err(NE_VALUE);
+    if (!vertical && ra.cols != la.cols) return nv_err(NE_VALUE);
     long i = xmatch_index(&v, x, (int)mm, (int)sm);
     if (i < 0) {
         if (HAS(3)) return argv[3];
         return nv_err(NE_NA);
     }
     if (vertical) {
-        if (ra->cols == 1) return NS_AT(ra, i, 0);
-        NsArray *out = ns_array_new(e->arena, 1, ra->cols);
-        for (uint32_t c = 0; c < ra->cols; c++) out->v[c] = NS_AT(ra, i, c);
+        if (ra.cols == 1) return grid_at(&ra, (uint32_t)i, 0);
+        NsArray *out = ns_array_new(e->arena, 1, ra.cols);
+        for (uint32_t c = 0; c < ra.cols; c++) out->v[c] = grid_at(&ra, (uint32_t)i, c);
         return nv_array(out);
     }
-    if (ra->rows == 1) return NS_AT(ra, 0, i);
-    NsArray *out = ns_array_new(e->arena, ra->rows, 1);
-    for (uint32_t r = 0; r < ra->rows; r++) out->v[r] = NS_AT(ra, r, i);
+    if (ra.rows == 1) return grid_at(&ra, 0, (uint32_t)i);
+    NsArray *out = ns_array_new(e->arena, ra.rows, 1);
+    for (uint32_t r = 0; r < ra.rows; r++) out->v[r] = grid_at(&ra, r, (uint32_t)i);
     return nv_array(out);
 }
 
 FN(f_lookup)
 {
     NsValue x = ns_scalar(e, argv[0]);
-    ARR(1, a);
+    GRID(1, a);
     if (x.t == NV_ERR) return x;
     Vec v;
     if (argc > 2) {
-        v = vec_of(a);
-    } else if (a->cols > a->rows) {
-        v = (Vec){a, true, 0, a->cols};
+        v = vec_of(&a);
+    } else if (a.cols > a.rows) {
+        v = (Vec){&a, true, 0, a.cols};
     } else {
-        v = (Vec){a, false, 0, a->rows};
+        v = (Vec){&a, false, 0, a.rows};
     }
     long i = bsearch_approx(&v, x, false);
     if (i < 0) return nv_err(NE_NA);
     if (argc > 2) {
-        ARR(2, r);
-        Vec rv = vec_of(r);
+        GRID(2, r);
+        Vec rv = vec_of(&r);
         if ((uint32_t)i >= rv.n) return nv_err(NE_NA);
         return vec_at(&rv, (uint32_t)i);
     }
-    if (v.by_col) return NS_AT(a, a->rows - 1, i);
-    return NS_AT(a, i, a->cols - 1);
+    if (v.by_col) return grid_at(&a, a.rows - 1, (uint32_t)i);
+    return grid_at(&a, (uint32_t)i, a.cols - 1);
 }
 
 /* ---- references ---- */
@@ -1046,13 +1091,13 @@ const NsFunc ns_fn_lookup[] = {
     LK("EXPAND", 2, 4, 0, 0, FN_XLFN, f_expand, "array, rows, [columns], [pad_with]", "Pad an array to a size"),
     LK("FILTER", 2, 3, 0, 0, FN_XLFN | FN_XLWS, f_filter, "array, include, [if_empty]", "Rows or columns that meet a condition"),
     LK("FORMULATEXT", 1, 1, 0, R_(0), FN_XLFN, f_formulatext, "reference", "Formula of a cell as text"),
-    LK("HLOOKUP", 3, 4, S_(1), 0, 0, f_hlookup, "lookup_value, table_array, row_index_num, [range_lookup]", "Look up in the top row"),
+    LK("HLOOKUP", 3, 4, S_(1), R_(1), 0, f_hlookup, "lookup_value, table_array, row_index_num, [range_lookup]", "Look up in the top row"),
     LK("HSTACK", 1, 255, 0, 0, FN_XLFN, f_hstack, "array1, [array2], ...", "Join arrays side by side"),
     LK("HYPERLINK", 1, 2, S_(2), 0, 0, f_hyperlink, "link_location, [friendly_name]", "Clickable link"),
     LK("INDEX", 2, 4, S_(3) & ~1u, R_(0), 0, f_index, "array, row_num, [column_num], [area_num]", "Value or reference at a position"),
     LK("INDIRECT", 1, 2, S_(2), 0, FN_VOLATILE | FN_DYNREF, f_indirect, "ref_text, [a1]", "Reference from text"),
-    LK("LOOKUP", 2, 3, S_(1), 0, 0, f_lookup, "lookup_value, lookup_vector, [result_vector]", "Approximate lookup in a vector"),
-    LK("MATCH", 2, 3, S_(1), 0, 0, f_match, "lookup_value, lookup_array, [match_type]", "Position of a value"),
+    LK("LOOKUP", 2, 3, S_(1), R_(1) | R_(2), 0, f_lookup, "lookup_value, lookup_vector, [result_vector]", "Approximate lookup in a vector"),
+    LK("MATCH", 2, 3, S_(1), R_(1), 0, f_match, "lookup_value, lookup_array, [match_type]", "Position of a value"),
     LK("OFFSET", 3, 5, S_(5) & ~1u, R_(0), FN_VOLATILE | FN_DYNREF, f_offset, "reference, rows, cols, [height], [width]", "Reference offset from another"),
     LK("ROW", 0, 1, 0, R_(0), 0, f_row, "[reference]", "Row number of a reference"),
     LK("ROWS", 1, 1, 0, R_(0), 0, f_rows, "array", "Number of rows"),
@@ -1063,12 +1108,12 @@ const NsFunc ns_fn_lookup[] = {
     LK("TOROW", 1, 3, 0, 0, FN_XLFN, f_torow, "array, [ignore], [scan_by_column]", "Array as one row"),
     LK("TRANSPOSE", 1, 1, 0, 0, 0, f_transpose, "array", "Swap rows and columns"),
     LK("UNIQUE", 1, 3, 0, 0, FN_XLFN, f_unique, "array, [by_col], [exactly_once]", "Distinct rows or columns"),
-    LK("VLOOKUP", 3, 4, S_(1), 0, 0, f_vlookup, "lookup_value, table_array, col_index_num, [range_lookup]", "Look up in the first column"),
+    LK("VLOOKUP", 3, 4, S_(1), R_(1), 0, f_vlookup, "lookup_value, table_array, col_index_num, [range_lookup]", "Look up in the first column"),
     LK("VSTACK", 1, 255, 0, 0, FN_XLFN, f_vstack, "array1, [array2], ...", "Join arrays top to bottom"),
     LK("WRAPCOLS", 2, 3, 0, 0, FN_XLFN, f_wrapcols, "vector, wrap_count, [pad_with]", "Wrap a vector into columns"),
     LK("WRAPROWS", 2, 3, 0, 0, FN_XLFN, f_wraprows, "vector, wrap_count, [pad_with]", "Wrap a vector into rows"),
-    LK("XLOOKUP", 3, 6, S_(1), 0, FN_XLFN, f_xlookup, "lookup_value, lookup_array, return_array, [if_not_found], [match_mode], [search_mode]", "Look up and return from another array"),
-    LK("XMATCH", 2, 4, S_(1), 0, FN_XLFN, f_xmatch, "lookup_value, lookup_array, [match_mode], [search_mode]", "Position of a value with match modes"),
+    LK("XLOOKUP", 3, 6, S_(1), R_(1) | R_(2), FN_XLFN, f_xlookup, "lookup_value, lookup_array, return_array, [if_not_found], [match_mode], [search_mode]", "Look up and return from another array"),
+    LK("XMATCH", 2, 4, S_(1), R_(1), FN_XLFN, f_xmatch, "lookup_value, lookup_array, [match_mode], [search_mode]", "Position of a value with match modes"),
     DB("DAVERAGE", f_daverage, "Average of matching database records"),
     DB("DCOUNT", f_dcount, "Count of numbers in matching records"),
     DB("DCOUNTA", f_dcounta, "Count of non-empty values in matching records"),

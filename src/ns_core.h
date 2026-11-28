@@ -268,6 +268,14 @@ struct NsBook {
     NsArea    *changes; /* pending change set for the next recalculation */
     size_t     nchanges, changes_cap;
 
+    /* Recalculation bookkeeping, so that an edit costs time in proportion
+     * to the formulas it affects, not to the size of the workbook. */
+    struct NsDepIndex *deps;  /* which formulas read which cells (ns_deps.c) */
+    NsFormula **dirty;        /* every formula with NS_F_DIRTY */
+    size_t     ndirty, dirty_cap;
+    NsFormula **volatiles;    /* NS_F_VOLATILE or NS_F_DYNREF formulas */
+    size_t     nvolatiles, volatiles_cap;
+
     NsArena    eval_arena;
     uint64_t   version;    /* bumps on every mutation */
     uint64_t   calc_count; /* formulas evaluated since open */
@@ -438,7 +446,9 @@ enum {
     NS_F_ACTIVE   = 0x10, /* on the evaluation stack */
     NS_F_DYNREF   = 0x20, /* uses INDIRECT/OFFSET; precedents unknown statically */
     NS_F_CSE      = 0x40, /* legacy array formula over a fixed range */
-    NS_F_CYCLE    = 0x80  /* member of a circular reference found this pass */
+    NS_F_CYCLE    = 0x80, /* member of a circular reference found this pass */
+    NS_F_SPILLCYCLE = 0x100 /* would spill over cells its own result depends on: shows
+                               0 and keeps watching its wanted area (want_r x want_c) */
 };
 
 struct NsFormula {
@@ -452,6 +462,9 @@ struct NsFormula {
     size_t   index; /* in book->formulas */
     NsArea  *deps;
     uint32_t ndeps;
+    uint32_t *dep_reg;   /* per dep: index entry and listener slot (ns_deps.c) */
+    uint32_t dirty_slot; /* position in book->dirty + 1; 0 when clean */
+    uint32_t vol_slot;   /* position in book->volatiles + 1; 0 when not volatile */
     uint32_t spill_r, spill_c; /* current spill extent (rows, cols) */
     uint32_t want_r, want_c;   /* extent requested by the last result */
     NsRect   cse;              /* NS_F_CSE target range */
@@ -602,6 +615,9 @@ bool ns_foreach(NsEval *e, NsValue v, bool visit_blank, NsVisit fn, void *ctx);
 /* Materialise a value as an array (scalars become 1x1). References are
  * clipped to the sheet's used range when large. */
 NsArray *ns_to_array(NsEval *e, NsValue v, NsErr *err);
+/* The sheet and last cell of a reference, clipped as ns_to_array clips it.
+ * Fails with #REF! for a missing sheet and #NUM! for an oversized area. */
+bool     ns_ref_extent(NsEval *e, const NsRef *r, NsSheet **s, uint32_t *r2, uint32_t *c2, NsErr *err);
 
 /* ===================================================================== */
 /* Recalculation                                                          */
@@ -609,7 +625,21 @@ NsArray *ns_to_array(NsEval *e, NsValue v, NsErr *err);
 
 NsFormula *ns_formula_new(NsBook *b, NsSheet *s, uint32_t r, uint32_t c);
 void       ns_formula_free(NsBook *b, NsFormula *f);
+/* Re-collects f's precedents from its tree and re-indexes them. Call after
+ * the tree or the formula's position changes. */
 void       ns_formula_update_deps(NsBook *b, NsFormula *f);
+void       ns_formula_mark_dirty(NsBook *b, NsFormula *f);
+void       ns_formula_set_sheet(NsFormula *f, NsSheet *to); /* cell moved to another sheet */
+
+/* Dependency index (ns_deps.c): for any area, the formulas whose precedents
+ * intersect it, in time proportional to the answer rather than to the
+ * number of formulas in the book. */
+void     ns_deps_register(NsBook *b, NsFormula *f);   /* f->deps must be set */
+void     ns_deps_unregister(NsBook *b, NsFormula *f);
+void     ns_deps_query(NsBook *b, const NsArea *area, void (*fn)(NsBook *, NsFormula *, void *), void *ctx);
+void     ns_deps_free(NsBook *b);
+void     ns_deps_settle(NsBook *b);  /* sort pending ranges if enough have built up */
+uint64_t ns_deps_examined(const NsBook *b); /* listeners visited by queries since open */
 
 void ns_mark_changed(NsBook *b, uint32_t sheet_id, uint32_t r1, uint32_t c1, uint32_t r2, uint32_t c2);
 void ns_mark_all_dirty(NsBook *b);

@@ -47,6 +47,7 @@ set(NS_CORE_SOURCES
     src/ns_parse.c
     src/ns_eval.c
     src/ns_calc.c
+    src/ns_deps.c
     src/ns_numfmt.c
     src/ns_func.c
     src/fn_math.c
@@ -106,6 +107,10 @@ add_test(NAME formulas COMMAND test_formulas ${NS_FORMULA_TESTS})
 add_executable(test_engine tests/test_engine.c)
 target_link_libraries(test_engine PRIVATE nscore)
 add_test(NAME engine COMMAND test_engine)
+
+add_executable(test_recalc tests/test_recalc.c)
+target_link_libraries(test_recalc PRIVATE nscore)
+add_test(NAME recalc COMMAND test_recalc)
 
 add_executable(test_io tests/test_io.c)
 target_link_libraries(test_io PRIVATE nscore)

@@ -1,7 +1,8 @@
 # Calculation engine
 
 Source: `src/ns_core.h` (interfaces), `ns_value.c`, `ns_book.c`, `ns_struct.c`,
-`ns_parse.c`, `ns_eval.c`, `ns_calc.c`, `ns_numfmt.c`, `ns_func.c`, `fn_*.c`.
+`ns_parse.c`, `ns_eval.c`, `ns_calc.c`, `ns_deps.c`, `ns_numfmt.c`, `ns_func.c`,
+`fn_*.c`.
 
 ## Values
 
@@ -132,6 +133,10 @@ reference adjustment work. References that move off the sheet become
   through names is limited by `NsEval.calls`.
 - **Implicit intersection** (`@`) reduces a range to the cell in the formula's
   row or column, or `#VALUE!`.
+- **Lookups** (`VLOOKUP`, `HLOOKUP`, `LOOKUP`, `MATCH`, `XMATCH`, `XLOOKUP`)
+  receive their tables as references and read the cells in place: an exact
+  search stops at the first match and a binary search reads about log₂(n)
+  cells, instead of copying the whole table on every call.
 
 ### Dynamic arrays and spills
 
@@ -145,22 +150,72 @@ range (`NS_F_CSE`).
 ## Dependencies and recalculation
 
 Each formula records its *static precedents*: the areas its references,
-names and structured references cover (`ns_collect_deps`). Functions whose
-targets are computed at run time (`INDIRECT`, `OFFSET`) set `NS_F_DYNREF` and
-the formula is treated as depending on everything; volatile functions
-(`NOW`, `RAND`, …) are re-evaluated on every recalculation.
+names and structured references cover (`ns_collect_deps`). `INDIRECT` and
+`OFFSET` choose their targets while evaluating, which no index can predict,
+so they are volatile and also carry `NS_F_DYNREF`. Volatile formulas (`NOW`,
+`RAND`, `INDIRECT`, `OFFSET`, …) run on every recalculation.
 
-An edit registers the changed rectangle in `book->changes`. `ns_recalc`:
+### Dependency index
 
-1. **Propagates dirtiness** in waves: every formula whose precedents intersect
-   a changed area becomes dirty, and its own cell (plus spill area) becomes a
-   changed area for the next wave.
-2. **Orders and evaluates** each dirty formula after its dirty precedents
-   using an explicit stack (no recursion on the C stack, so a 100,000-cell
-   chain is fine). Formulas on the current path are marked `NS_F_ACTIVE`;
-   reaching an active formula again is a circular reference.
-3. **Repeats** while spill ranges changed size, since cells entering or
-   leaving a spill are changes too.
+`ns_deps.c` keeps a reverse index from areas to the formulas that read them,
+so an edit finds its readers without scanning the book. The cost of an edit
+follows the number of formulas it affects, not the size of the workbook.
+
+- **Single cells** are kept in a hash table keyed by sheet, row and column. A
+  changed area of up to 4,096 cells is looked up cell by cell; a larger one
+  scans the single-cell entries.
+- **Ranges** are kept sorted by sheet and first row, with a segment tree over
+  their last rows. A query visits only ranges that start at or above the
+  changed area's last row and end at or below its first row, then checks
+  columns.
+- Ranges added since the last sort wait in a pending list that queries scan.
+  It is sorted into the tree when it passes an eighth of the sorted ranges,
+  and at the end of each recalculation (`ns_deps_settle`), so loading a
+  million formulas pays for the sort during the first full calculation
+  rather than in the first edit.
+- An area is stored once with the list of formulas that read it. Each formula
+  remembers where it was registered (`dep_reg`), so changing or deleting a
+  formula removes its entries in constant time.
+
+Structural edits (inserting or deleting rows and columns, shifting, moving)
+rewrite references, so they register every formula again.
+
+### Recalculation
+
+An edit registers the changed rectangle in `book->changes`. Dirty and
+volatile formulas are kept in lists (`book->dirty`, `book->volatiles`), so a
+recalculation does not walk the whole book unless a quarter of it or more is
+dirty. `ns_recalc`:
+
+1. Marks volatile formulas dirty.
+2. **Propagates dirtiness** in waves: the index returns every formula whose
+   precedents intersect a changed area; it becomes dirty, and its own cell
+   (plus spill area) becomes a changed area for the next wave. A formula also
+   depends on a formula whose current spill area overlaps what it reads.
+3. **Orders and evaluates** the dirty formulas, starting from them in book
+   order so results do not depend on edit history. Each formula is evaluated
+   after its dirty precedents using an explicit stack (no recursion on the C
+   stack, so a 100,000-cell chain is fine). Formulas on the current path are
+   marked `NS_F_ACTIVE`; reaching one again closes a loop.
+4. **Repeats** while spill ranges changed size, since cells entering or
+   leaving a spill are changes too. `INDIRECT` and `OFFSET` formulas run
+   again in every repeat that has changes.
+
+A loop made only of fixed references is a circular reference. A loop that
+passes through a spill (A reads the spill area of B) may only reflect B's
+previous extent, so it is held as a suspect until B is evaluated. If B's new
+spill still overlaps what A reads, the loop is real: B shows 0 and keeps
+`NS_F_SPILLCYCLE`, still watching the area it wanted, so it recovers once the
+loop is broken.
+
+Evaluation uses one scratch arena per book (`book->eval_arena`), reset after
+each formula once its result has been copied out, so a pass over a million
+lookups does not hold every range it read. A formula evaluated inside
+another (a dirty cell reached through `INDIRECT` or a lookup) leaves the
+arena alone, because the formula reading it still holds values there.
+
+`tests/test_recalc.c` checks all of this by applying random edit sequences
+and comparing every cell with a full recalculation of the same workbook.
 
 Circular references evaluate deterministically to 0 and the book records the
 first cell found (`book->circular`) for the status bar. With iterative
