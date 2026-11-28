@@ -59,7 +59,6 @@ static NsZipEntry *find(const NsZipReader *z, const char *name)
     return NULL;
 }
 
-bool ns_zip_has(const NsZipReader *z, const char *name) { return find(z, name) != NULL; }
 
 bool ns_zip_read(NsZipReader *z, const char *name, NsBuf *out, char *err, size_t errlen)
 {

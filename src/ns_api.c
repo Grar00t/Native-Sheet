@@ -329,10 +329,12 @@ NsApp *ns_app_new(void)
     app->ver_info = nj_arr();
     app->recent = nj_arr();
     snprintf(app->user, sizeof app->user, "%s", "User");
+    /* The access token must be unguessable. Without operating system
+     * randomness it stays empty: every API request is then refused and the
+     * server does not start (see ns_main.c). */
     uint8_t rnd[32];
-    if (!ns_os_random_bytes(rnd, sizeof rnd))
-        for (size_t i = 0; i < sizeof rnd; i++) rnd[i] = (uint8_t)ns_random_u64();
-    ns_hex(rnd, sizeof rnd, app->token);
+    if (ns_os_random_bytes(rnd, sizeof rnd)) ns_hex(rnd, sizeof rnd, app->token);
+    else app->token[0] = '\0';
     app->last_save = now_s();
     app->save_version = app->book->version;
     return app;

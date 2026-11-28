@@ -84,7 +84,6 @@ char    *ns_str_lower(const char *s, size_t len, size_t *out_len); /* heap */
 /* Case-insensitive comparison by folded code points. */
 int  ns_strcasecmp_n(const char *a, size_t alen, const char *b, size_t blen);
 int  ns_stricmp(const char *a, const char *b);
-bool ns_streq_ci(const char *a, const char *b);
 
 /* Wildcard match used by COUNTIF/MATCH/SEARCH: '*' any run, '?' one code
  * point, '~' escapes the next character. Case-insensitive. */
@@ -113,6 +112,7 @@ void   ns_iso_timestamp(char out[32]); /* UTC, 2026-01-31T12:34:56Z */
 /* File helpers. Returns heap buffer (NUL terminated) or NULL. */
 char *ns_read_file(const char *path, size_t *len);
 bool  ns_write_file_atomic(const char *path, const void *data, size_t len);
+bool  ns_write_file_private(const char *path, const void *data, size_t len); /* mode 0600 */
 
 uint64_t ns_hash_bytes(const void *p, size_t n); /* FNV-1a 64 */
 

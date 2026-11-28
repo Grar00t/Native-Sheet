@@ -1,7 +1,7 @@
 // In-cell and formula bar editing: point mode for references, coloured
 // reference highlights, function autocomplete and argument tips.
 
-import { el, a1, colName, rectA1, parseRange, splitSheet, quoteSheet, MAX_ROWS, MAX_COLS, clamp } from './util.js';
+import { el, rectA1, parseRange, splitSheet, quoteSheet, MAX_ROWS, MAX_COLS, clamp } from './util.js';
 
 const REF_COLORS = ['#3366CC', '#CC3333', '#7A3FA0', '#2E8B57', '#D4720B', '#B03A82', '#0F7C8C', '#8A6D0B'];
 // A reference token: optional sheet, then A1, A1:B2, A:B or 1:2.
@@ -420,4 +420,3 @@ export class Editor {
   hideTip() { if (this.tip) this.tip.hidden = true; }
 }
 
-export { REF_RE, REF_COLORS, a1, colName };

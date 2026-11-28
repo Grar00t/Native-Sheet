@@ -5,6 +5,7 @@
 #else
 #define _POSIX_C_SOURCE 200809L
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
 #endif
@@ -341,7 +342,6 @@ int ns_strcasecmp_n(const char *a, size_t alen, const char *b, size_t blen)
 }
 
 int ns_stricmp(const char *a, const char *b) { return ns_strcasecmp_n(a, strlen(a), b, strlen(b)); }
-bool ns_streq_ci(const char *a, const char *b) { return ns_stricmp(a, b) == 0; }
 
 /* ---- wildcards ---- */
 
@@ -577,13 +577,36 @@ char *ns_read_file(const char *path, size_t *len)
     return nsb_detach(&b);
 }
 
-bool ns_write_file_atomic(const char *path, const void *data, size_t len)
+/* Writes to a new temporary file next to the target, then renames it over
+ * the target, so a crash never leaves a half-written workbook. The temporary
+ * file is created exclusively (an existing file or symbolic link with that
+ * name makes the write fail instead of being followed). An overwritten file
+ * keeps its permissions; a private file is readable by the owner only. */
+static bool write_atomic(const char *path, const void *data, size_t len, bool private_file)
 {
     NsBuf tmp = {0};
-    unsigned char rnd[6];
-    if (!ns_os_random_bytes(rnd, sizeof rnd)) memset(rnd, 0x5a, sizeof rnd);
-    nsb_printf(&tmp, "%s.%02x%02x%02x%02x%02x%02x.tmp", path, rnd[0], rnd[1], rnd[2], rnd[3], rnd[4], rnd[5]);
-    FILE *f = fopen(tmp.data, "wb");
+    unsigned char rnd[8];
+    if (!ns_os_random_bytes(rnd, sizeof rnd)) {
+        uint64_t v = ns_random_u64();
+        memcpy(rnd, &v, sizeof rnd);
+    }
+    nsb_printf(&tmp, "%s.", path);
+    for (size_t i = 0; i < sizeof rnd; i++) nsb_printf(&tmp, "%02x", rnd[i]);
+    nsb_puts(&tmp, ".tmp");
+#if defined(_WIN32)
+    (void)private_file; /* the per-user temporary folder is already private */
+    FILE *f = fopen(tmp.data, "wbx");
+#else
+    struct stat st;
+    bool keep_mode = !private_file && stat(path, &st) == 0 && S_ISREG(st.st_mode);
+    int fd = open(tmp.data, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, private_file ? 0600 : 0666);
+    FILE *f = NULL;
+    if (fd >= 0) {
+        if (keep_mode) (void)fchmod(fd, st.st_mode & 07777);
+        f = fdopen(fd, "wb");
+        if (!f) { close(fd); remove(tmp.data); }
+    }
+#endif
     if (!f) { nsb_free(&tmp); return false; }
     bool ok = fwrite(data, 1, len, f) == len;
     ok = (fflush(f) == 0) && ok;
@@ -599,6 +622,9 @@ bool ns_write_file_atomic(const char *path, const void *data, size_t len)
     nsb_free(&tmp);
     return ok;
 }
+
+bool ns_write_file_atomic(const char *path, const void *data, size_t len) { return write_atomic(path, data, len, false); }
+bool ns_write_file_private(const char *path, const void *data, size_t len) { return write_atomic(path, data, len, true); }
 
 uint64_t ns_hash_bytes(const void *p, size_t n)
 {

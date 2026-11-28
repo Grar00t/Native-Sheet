@@ -32,6 +32,107 @@ export const SHAPES = {
   flowTerminator: { name: 'Flowchart: Terminator', path: (w, h) => `M${h / 2},0H${w - h / 2}A${h / 2},${h / 2} 0 0,1 ${w - h / 2},${h}H${h / 2}A${h / 2},${h / 2} 0 0,1 ${h / 2},0Z` },
 };
 
+export const SMARTART_LAYOUTS = { process: 'Basic Process', cycle: 'Basic Cycle', hierarchy: 'Hierarchy', list: 'Vertical List', pyramid: 'Basic Pyramid', matrix: 'Basic Matrix' };
+
+// Parses an outline: one item per line, indentation (2 spaces or a tab) sets the level.
+export function parseOutline(text) {
+  return String(text || '').split('\n').filter((l) => l.trim()).map((l) => {
+    const m = /^(\s*)(.*)$/.exec(l.replace(/\t/g, '  '));
+    return { level: Math.floor(m[1].length / 2), text: m[2].trim() };
+  });
+}
+
+// SmartArt graphics: text items laid out as simple diagrams.
+export function smartArtSvg(o) {
+  const W = o.w || 420, H = o.h || 240;
+  const svg = document.createElementNS(SVGNS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const add = (tag, attrs, text) => {
+    const e = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (text !== undefined) e.textContent = text;
+    svg.append(e);
+    return e;
+  };
+  const color = o.color || '#4472C4';
+  const items = parseOutline(o.text);
+  const top = items.filter((i) => i.level === 0);
+  const label = (x, y, w, txt, size = 12, fill = '#fff') => {
+    const t = add('text', { x, y, 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': size, fill, 'font-family': 'Segoe UI, Arial, sans-serif' }, txt.length > w / (size * 0.55) ? txt.slice(0, Math.max(1, Math.floor(w / (size * 0.55)) - 1)) + '…' : txt);
+    return t;
+  };
+  const layout = o.layout || 'process';
+  if (!top.length) { label(W / 2, H / 2, W, 'Double-click to add text', 13, '#888'); return svg; }
+  if (layout === 'process') {
+    const n = top.length, gap = 24, bw = (W - gap * (n - 1) - 20) / n, bh = Math.min(H - 20, 90);
+    top.forEach((it, i) => {
+      const x = 10 + i * (bw + gap), y = (H - bh) / 2;
+      add('rect', { x, y, width: bw, height: bh, rx: 8, fill: color });
+      label(x + bw / 2, y + bh / 2, bw, it.text);
+      if (i < n - 1) add('path', { d: `M${x + bw + 5},${H / 2 - 7}l${gap - 10},7l${-(gap - 10)},7z`, fill: '#A6A6A6' });
+    });
+  } else if (layout === 'cycle') {
+    const n = top.length, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 36, r = Math.min(34, (Math.PI * R) / n - 4);
+    top.forEach((it, i) => {
+      const a = -Math.PI / 2 + (i * 2 * Math.PI) / n, x = cx + R * Math.cos(a), y = cy + R * Math.sin(a);
+      const a2 = a + Math.PI / n, ax = cx + R * Math.cos(a2), ay = cy + R * Math.sin(a2);
+      add('circle', { cx: ax, cy: ay, r: 4, fill: '#A6A6A6' });
+      add('circle', { cx: x, cy: y, r, fill: color });
+      label(x, y, r * 2, it.text, 11);
+    });
+  } else if (layout === 'hierarchy') {
+    // Level 0 at the top, children below each parent.
+    const tree = [];
+    for (const it of items) {
+      if (it.level === 0 || !tree.length) tree.push({ ...it, kids: [] });
+      else tree[tree.length - 1].kids.push(it);
+    }
+    const bh = 40, rowGap = (H - bh * 2) / 3;
+    const allKids = tree.flatMap((t) => t.kids.map((k) => ({ k, parent: t })));
+    const pw = (W - 20) / tree.length;
+    tree.forEach((t, i) => {
+      const x = 10 + i * pw + pw * 0.1, w = pw * 0.8, y = rowGap;
+      add('rect', { x, y, width: w, height: bh, rx: 6, fill: color });
+      label(x + w / 2, y + bh / 2, w, t.text);
+      t.cx = x + w / 2;
+    });
+    const kw = allKids.length ? (W - 20) / allKids.length : 0;
+    allKids.forEach(({ k, parent }, i) => {
+      const x = 10 + i * kw + kw * 0.08, w = kw * 0.84, y = rowGap * 2 + bh;
+      add('path', { d: `M${parent.cx},${rowGap + bh}V${rowGap * 1.5 + bh + bh / 2 - 6}H${x + w / 2}V${y}`, fill: 'none', stroke: '#A6A6A6', 'stroke-width': 1.5 });
+      add('rect', { x, y, width: w, height: bh, rx: 6, fill: '#fff', stroke: color, 'stroke-width': 2 });
+      label(x + w / 2, y + bh / 2, w, k.text, 11, '#222');
+    });
+  } else if (layout === 'pyramid') {
+    const n = top.length, lh = (H - 20) / n;
+    top.forEach((it, i) => {
+      const y = 10 + i * lh, w1 = ((i) / n) * (W - 40), w2 = ((i + 1) / n) * (W - 40);
+      add('path', { d: `M${W / 2 - w1 / 2},${y}H${W / 2 + w1 / 2}L${W / 2 + w2 / 2},${y + lh - 2}H${W / 2 - w2 / 2}Z`, fill: color, opacity: 1 - i * (0.5 / n) });
+      label(W / 2, y + lh / 2, w2, it.text);
+    });
+  } else if (layout === 'matrix') {
+    const cells = top.slice(0, 4), bw = (W - 30) / 2, bh = (H - 30) / 2;
+    cells.forEach((it, i) => {
+      const x = 10 + (i % 2) * (bw + 10), y = 10 + Math.floor(i / 2) * (bh + 10);
+      add('rect', { x, y, width: bw, height: bh, rx: 6, fill: color, opacity: 1 - i * 0.15 });
+      label(x + bw / 2, y + bh / 2, bw, it.text);
+    });
+  } else {
+    // Vertical list: level 0 bars with their children as bullet text.
+    const groups = [];
+    for (const it of items) { if (it.level === 0 || !groups.length) groups.push({ ...it, kids: [] }); else groups[groups.length - 1].kids.push(it); }
+    const gh = (H - 10) / groups.length;
+    groups.forEach((g, i) => {
+      const y = 5 + i * gh;
+      add('rect', { x: 10, y: y + 2, width: W * 0.32, height: gh - 6, rx: 6, fill: color });
+      label(10 + W * 0.16, y + gh / 2, W * 0.32, g.text);
+      add('rect', { x: W * 0.32 + 14, y: y + 6, width: W * 0.68 - 26, height: gh - 14, fill: '#EEF2FA', stroke: '#C9D3EA' });
+      g.kids.slice(0, 4).forEach((k, j) => add('text', { x: W * 0.32 + 24, y: y + 22 + j * 16, 'font-size': 11, fill: '#222', 'font-family': 'Segoe UI, Arial, sans-serif' }, '• ' + k.text));
+    });
+  }
+  return svg;
+}
+
 export class Objects {
   constructor(app) {
     this.app = app;
@@ -168,6 +269,10 @@ export class Objects {
       const img = el('img', { alt: o.alt || '', draggable: 'false' });
       if (/^data:image\//.test(o.src || '')) img.src = o.src;
       node.append(img);
+    } else if (o.type === 'smartart') {
+      node.append(smartArtSvg(o));
+      node.style.background = '#fff';
+      node.addEventListener('dblclick', () => this.app.smartArtDialog(o));
     } else if (o.type === 'slicer') {
       this.buildSlicer(o, node);
     } else if (o.type === 'timeline') {

@@ -84,7 +84,7 @@
 =ADDRESS(2,3,2) => "C$2"
 =ADDRESS(2,3,2,FALSE) => "R2C[3]"
 =ADDRESS(2,3,1,FALSE,"[Book1]Sheet1") => "'[Book1]Sheet1'!R2C3"
-=ADDRESS(2,3,1,TRUE,"EXCEL SHEET") => "'EXCEL SHEET'!$C$2"
+=ADDRESS(2,3,1,TRUE,"DATA SHEET") => "'DATA SHEET'!$C$2"
 =CHOOSE(2,"1st","2nd","3rd") => "2nd"
 =SUM(CHOOSE(2,A2:A5,C2:C5)) => 216000
 =CHOOSE(5,"a","b") => #VALUE!

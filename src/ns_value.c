@@ -393,7 +393,7 @@ static bool parse_date_text(const char *s, size_t len, double *out, const char *
 {
     size_t i = 0;
     long a, b, c;
-    int year_now, mon_now, day_now;
+    int year_now = 1900, mon_now = 1, day_now = 1;
     ns_serial_to_ymd(floor(ns_now_serial()), &year_now, &mon_now, &day_now);
     double date = NAN;
     const char *dfmt = NULL;

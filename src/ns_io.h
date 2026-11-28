@@ -35,7 +35,6 @@ typedef struct NsZipReader {
 #define NS_ZIP_MAX_TOTAL   (1024u << 20)
 
 bool ns_zip_open(NsZipReader *z, const uint8_t *data, size_t len, char *err, size_t errlen);
-bool ns_zip_has(const NsZipReader *z, const char *name);
 bool ns_zip_read(NsZipReader *z, const char *name, NsBuf *out, char *err, size_t errlen);
 void ns_zip_close(NsZipReader *z);
 

@@ -1040,7 +1040,7 @@ static void fill_line(NsBook *b, NsSheet *s, Line *ln, const uint32_t *tr, const
     }
     double slope = 0, icpt = 0;
     if (all_num && !any_formula) {
-        if (n == 1) { slope = copy_only ? 0 : 0; icpt = ln->vals[0].n; }
+        if (n == 1) icpt = ln->vals[0].n;
         else {
             double sx = 0, sy = 0, sxx = 0, sxy = 0;
             for (int i = 0; i < n; i++) { sx += i; sy += ln->vals[i].n; sxx += (double)i * i; sxy += i * ln->vals[i].n; }
@@ -1074,8 +1074,7 @@ static void fill_line(NsBook *b, NsSheet *s, Line *ln, const uint32_t *tr, const
             long num;
             int width;
             if (!copy_only && (mi = list_index(v, months_full, 12)) >= 0) {
-                int idx = ((mi + (backward ? -step * 1 : step * 1) * (n == 1 ? 1 : n)) % 12 + 12) % 12;
-                if (n > 1) idx = ((list_index(ln->vals[src], months_full, 12) + (backward ? -1 : 1) * step * n) % 12 + 12) % 12;
+                int idx = ((mi + (backward ? -1 : 1) * step * n) % 12 + 12) % 12;
                 ns_set_value(b, s, r, c, nv_cstr(&arena, months_full[idx]));
             } else if (!copy_only && (mi = list_index(v, months_abbr, 12)) >= 0) {
                 int idx = ((mi + (backward ? -1 : 1) * step * n) % 12 + 12) % 12;
@@ -1087,7 +1086,7 @@ static void fill_line(NsBook *b, NsSheet *s, Line *ln, const uint32_t *tr, const
                 int idx = ((mi + (backward ? -1 : 1) * step * n) % 7 + 7) % 7;
                 ns_set_value(b, s, r, c, nv_cstr(&arena, days_abbr[idx]));
             } else if (!copy_only && split_number(v, prefix, sizeof prefix, &num, suffix, sizeof suffix, &width)) {
-                long next = num + (backward ? -1 : 1) * step * (n == 1 ? 1 : n);
+                long next = num + (backward ? -1 : 1) * step * n;
                 if (next < 0) next = -next;
                 char buf[600];
                 snprintf(buf, sizeof buf, "%s%0*ld%s", prefix, width, next, suffix);

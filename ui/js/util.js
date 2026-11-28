@@ -111,7 +111,6 @@ export function debounce(fn, ms) {
 }
 
 export function rectContains(rc, r, c) { return r >= rc[0] && r <= rc[2] && c >= rc[1] && c <= rc[3]; }
-export function rectsIntersect(a, b) { return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1]; }
 export function normRect(r1, c1, r2, c2) { return [Math.min(r1, r2), Math.min(c1, c2), Math.max(r1, r2), Math.max(c1, c2)]; }
 
 // Office-style palette: theme colours with tints/shades, plus standard colours.
@@ -143,7 +142,7 @@ export function fmtNum(n, digits = 10) {
   return String(+n.toPrecision(digits));
 }
 
-// Tab-separated text (Excel clipboard format) to rows of strings.
+// Tab-separated text (the spreadsheet clipboard format) to rows of strings.
 export function parseTSV(text) {
   const rows = [];
   let row = [], field = '', i = 0, q = false;

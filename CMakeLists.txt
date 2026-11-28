@@ -61,6 +61,8 @@ set(NS_CORE_SOURCES
     src/ns_analysis.c
     src/ns_query.c
     src/ns_api.c
+    src/ns_server.c
+    src/ns_http.c
 )
 
 add_library(nscore STATIC ${NS_CORE_SOURCES})
@@ -79,10 +81,11 @@ add_custom_command(
     COMMENT "Embedding user interface"
     VERBATIM)
 
-add_executable(native-sheet src/ns_main.c src/ns_http.c ${NS_ASSETS_C})
+add_executable(native-sheet src/ns_main.c ${NS_ASSETS_C})
 target_link_libraries(native-sheet PRIVATE nscore)
 if(WIN32)
-    target_link_libraries(native-sheet PRIVATE ws2_32 shell32)
+    target_link_libraries(nscore PUBLIC ws2_32)
+    target_link_libraries(native-sheet PRIVATE shell32)
 endif()
 
 enable_testing()
@@ -100,6 +103,14 @@ add_executable(test_io tests/test_io.c)
 target_link_libraries(test_io PRIVATE nscore)
 add_test(NAME io COMMAND test_io)
 
+add_executable(test_server tests/test_server.c)
+target_link_libraries(test_server PRIVATE nscore)
+add_test(NAME server COMMAND test_server)
+
 add_executable(test_app tests/test_app.c)
 target_link_libraries(test_app PRIVATE nscore)
 add_test(NAME app COMMAND test_app)
+
+# Fails on the former product name, AI vendor names, placeholder markers and
+# external URLs anywhere in the sources, UI, tests and docs.
+add_test(NAME hygiene COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/hygiene.cmake)

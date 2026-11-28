@@ -1,7 +1,7 @@
 // File tab: open, save, print, export, properties and account settings.
 
 import { api, upload, downloadFile, quit } from './api.js';
-import { el, toast, download, colName, a1 } from './util.js';
+import { el, toast, download, colName } from './util.js';
 import { icon } from './icons.js';
 import * as D from './dialogs.js';
 import * as D2 from './dialogs2.js';
@@ -333,4 +333,3 @@ export class Backstage {
   }
 }
 
-export { a1 };

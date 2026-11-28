@@ -2,7 +2,7 @@
 // queries, macros and objects.
 
 import { api, sessionLink } from './api.js';
-import { el, a1, rectA1, colName, parseRange, toast, quoteSheet } from './util.js';
+import { el, rectA1, colName, parseRange, toast, quoteSheet } from './util.js';
 import { dialog, row, input, number, check, select, radio, refInput, tabs, messageBox, confirmBox } from './dialogs.js';
 import { CHART_TYPES, chartThumb } from './charts.js';
 
@@ -526,7 +526,16 @@ export function getData(kind) {
   if (kind === 'range') {
     const rc = app.selRanges()[0];
     const t = app.tableAt(rc[0], rc[1]);
-    const source = t ? { type: 'table', name: t.name } : { type: 'range', ref: app.selectionRef(true), headers: true };
+    let ref = app.selectionRef(true);
+    if (!t && rc[0] === rc[2] && rc[1] === rc[3]) {
+      // A single cell means its surrounding data region.
+      api('region', { sheet: app.grid.sheetId, r: rc[0], c: rc[1] }).then((reg) => {
+        const r2 = quoteSheet(app.sheet().name) + '!' + rectA1(reg.rect);
+        app.panes.queryEditor({ name: 'Query', source: { type: 'range', ref: r2, headers: reg.header }, steps: [], load: { enabled: true } }, true);
+      });
+      return;
+    }
+    const source = t ? { type: 'table', name: t.name } : { type: 'range', ref, headers: true };
     app.panes.queryEditor({ name: t ? t.name + '_Query' : 'Query', source, steps: [], load: { enabled: true } }, true);
     return;
   }
@@ -651,4 +660,3 @@ export function shareDialog() {
   });
 }
 
-export { a1 };

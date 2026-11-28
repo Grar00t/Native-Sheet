@@ -124,14 +124,12 @@ bool ns_criteria_match(const NsCriteria *c, NsValue v);
 
 /* ---- array helpers ---- */
 
-NsArray *ns_arg_array(NsEval *e, NsValue v, NsErr *err);   /* refs/scalars -> array */
 NsValue  ns_array_or_scalar(NsArray *a);                    /* 1x1 -> scalar */
 /* Value at (r,c) of v viewed with shape rows x cols (scalars broadcast). */
 NsValue  ns_shape_at(NsValue v, uint32_t r, uint32_t c);
 bool     ns_is_vector(NsArray *a);
 
 /* Values of an argument as a flat list in row-major order (refs materialised). */
-NsArray *ns_flatten(NsEval *e, NsValue v, NsErr *err);
 
 /* Function tables (one per implementation file). */
 extern const NsFunc ns_fn_math[];

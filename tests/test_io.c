@@ -1,4 +1,9 @@
 /* DEFLATE, ZIP, CSV and XLSX round-trip tests, plus malformed-input checks. */
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include "ns_io.h"
 
 static int g_fail, g_pass;
@@ -261,10 +266,52 @@ static void test_xlsx_roundtrip(const char *save_path)
     ns_book_free(b);
 }
 
+/* Atomic saves: the content is replaced, an existing file keeps its
+ * permissions, recovery files are private, and a planted symbolic link at
+ * the target is replaced rather than followed. */
+static void test_file_writes(void)
+{
+#if !defined(_WIN32)
+    char dir[64];
+    snprintf(dir, sizeof dir, "/tmp/ns-io-test-%016llx", (unsigned long long)ns_random_u64());
+    if (mkdir(dir, 0700) != 0) { CHECK(!"mkdir"); return; }
+    char path[256], victim[256];
+    snprintf(path, sizeof path, "%s/book.xlsx", dir);
+    snprintf(victim, sizeof victim, "%s/victim.txt", dir);
+    struct stat st;
+
+    CHECK(ns_write_file_atomic(path, "one", 3));
+    CHECK(chmod(path, 0640) == 0);
+    CHECK(ns_write_file_atomic(path, "second", 6));
+    size_t len = 0;
+    char *data = ns_read_file(path, &len);
+    CHECK(data && len == 6 && !memcmp(data, "second", 6));
+    free(data);
+    CHECK(stat(path, &st) == 0 && (st.st_mode & 0777) == 0640);
+
+    CHECK(ns_write_file_private(path, "private", 7));
+    CHECK(stat(path, &st) == 0 && (st.st_mode & 0777) == 0600);
+
+    CHECK(ns_write_file_atomic(victim, "keep", 4));
+    CHECK(remove(path) == 0);
+    CHECK(symlink(victim, path) == 0);
+    CHECK(ns_write_file_private(path, "data", 4));
+    data = ns_read_file(victim, &len);
+    CHECK(data && len == 4 && !memcmp(data, "keep", 4));
+    free(data);
+    CHECK(lstat(path, &st) == 0 && S_ISREG(st.st_mode));
+
+    remove(path);
+    remove(victim);
+    CHECK(rmdir(dir) == 0);
+#endif
+}
+
 int main(int argc, char **argv)
 {
     test_deflate();
     test_csv();
+    test_file_writes();
     test_xlsx_roundtrip(argc > 1 ? argv[1] : NULL);
     printf("io: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

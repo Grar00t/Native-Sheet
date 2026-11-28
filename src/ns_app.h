@@ -7,7 +7,6 @@
 
 /* ---- hashing (ns_crypto.c) ---- */
 
-void ns_sha256(const void *data, size_t len, uint8_t out[32]);
 void ns_sha512(const void *data, size_t len, uint8_t out[64]);
 void ns_base64(const uint8_t *data, size_t len, NsBuf *out);
 bool ns_base64_decode(const char *s, size_t len, NsBuf *out);
@@ -177,6 +176,15 @@ typedef void (*NsHttpIdle)(void *ctx);
 /* Binds host:port (port 0 picks a free one) and serves until *stop. */
 int  ns_http_listen(const char *host, int port, int *bound_port, char *err, size_t errlen);
 void ns_http_serve(int fd, NsHttpHandler handler, NsHttpIdle idle, void *ctx, volatile int *stop);
+
+/* Request handler of the local server (ns_server.c). ctx is an NsServer. */
+typedef struct NsServer {
+    NsApp        *app;
+    int           port;   /* bound port: Host and Origin must name it */
+    const char   *ui_dir; /* serve the UI from this folder instead of the embedded copy */
+    volatile int *stop;   /* set by /api/quit */
+} NsServer;
+void ns_server_handle(void *ctx, const NsHttpRequest *req, NsResponse *resp);
 
 /* Embedded user interface (generated at build time). */
 typedef struct NsAsset {

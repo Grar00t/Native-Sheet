@@ -2,7 +2,7 @@
 // Every control maps to a working command; features that need external
 // services are not shown.
 
-import { el, STANDARD_COLORS, shade, toast, MAX_ROWS, MAX_COLS, rectA1, tableStyleInfo } from './util.js';
+import { el, STANDARD_COLORS, shade, toast, rectA1, tableStyleInfo } from './util.js';
 import { icon } from './icons.js';
 import * as D from './dialogs.js';
 import * as D2 from './dialogs2.js';
@@ -404,6 +404,7 @@ export class Ribbon {
           { type: 'big', label: 'Table', icon: 'table', key: 'Ctrl+T', run: () => D2.createTableDialog() }] },
         { label: 'Illustrations', items: [
           { type: 'big', label: 'Pictures', icon: 'picture', run: () => a.insertPicture() },
+          { type: 'big', label: 'SmartArt', icon: 'smartart', run: () => a.smartArtDialog() },
           { type: 'big', label: 'Shapes', icon: 'shapes', menu: (anchor) => { a.menus.grid(anchor, Object.entries(SHAPES).map(([k, v]) => ({ label: v.name, node: shapeThumb(k), hideLabel: true, run: () => a.objects.add({ type: 'shape', shape: k, w: SHAPES[k].line ? 160 : 140, h: SHAPES[k].line ? 80 : 90, fill: '#4472C4', stroke: '#2F5597' }) })), 6); } }] },
         { label: 'Charts', launcher: () => D2.insertChartDialog(), items: [
           { type: 'big', label: 'Recommended Charts', icon: 'combo', run: () => a.recommendedChart() },
@@ -724,4 +725,3 @@ function shapeThumb(kind) {
   return svg;
 }
 
-export { MAX_ROWS, MAX_COLS };

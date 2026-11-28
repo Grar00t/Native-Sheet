@@ -221,7 +221,6 @@ bool ns_criteria_match(const NsCriteria *c, NsValue v)
 
 /* ---- arrays ---- */
 
-NsArray *ns_arg_array(NsEval *e, NsValue v, NsErr *err) { return ns_to_array(e, v, err); }
 
 NsValue ns_array_or_scalar(NsArray *a)
 {
@@ -240,11 +239,3 @@ NsValue ns_shape_at(NsValue v, uint32_t r, uint32_t c)
 
 bool ns_is_vector(NsArray *a) { return a->rows == 1 || a->cols == 1; }
 
-NsArray *ns_flatten(NsEval *e, NsValue v, NsErr *err)
-{
-    NsArray *a = ns_to_array(e, v, err);
-    if (!a) return NULL;
-    NsArray *f = ns_array_new(e->arena, 1, a->rows * a->cols);
-    memcpy(f->v, a->v, sizeof(NsValue) * a->rows * a->cols);
-    return f;
-}

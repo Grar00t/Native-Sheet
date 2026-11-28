@@ -82,6 +82,7 @@ const ICONS = {
   recpivot: 'R 2 2 16 16|F 2 2 16 4 a|P M7 12l3 3 6-7',
   picture: 'R 2 4 16 12|P M2 14l5-5 4 4 3-3 4 4|D 13 8 1.5 y',
   shapes: 'R 2 9 8 8|C 13 7 5',
+  smartart: 'F 2 8 5 4 a|F 8 8 5 4 a|F 14 8 5 4 a|P M7 10h1|P M13 10h1',
   textbox: 'R 3 3 14 14|T 6 14 10 A',
   link: 'P M9 11a3 3 0 0 0 4 0l3-3a3 3 0 0 0-4-4l-1 1|P M11 9a3 3 0 0 0-4 0l-3 3a3 3 0 0 0 4 4l1-1',
   comment: 'P M3 3h14v10H9l-4 4v-4H3z',
@@ -215,5 +216,3 @@ export function icon(name) {
   cache.set(name, svg);
   return svg;
 }
-
-export function hasIcon(name) { return name in ICONS; }

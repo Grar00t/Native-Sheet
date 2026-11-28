@@ -228,7 +228,6 @@ static const char *reason(int status)
     case 421: return "Misdirected Request";
     case 423: return "Locked";
     case 431: return "Request Header Fields Too Large";
-    case 501: return "Not Implemented";
     default: return "Error";
     }
 }
@@ -291,7 +290,7 @@ static bool request_ready(Conn *c)
         c->header_len = (size_t)(end - c->in.data);
         char v[64];
         if (header_value(c->in.data, c->header_len, "Transfer-Encoding", v, sizeof v)) {
-            simple_error(c, 501, "chunked request bodies are not supported");
+            simple_error(c, 411, "send the request body with a Content-Length header");
             return false;
         }
         c->body_len = 0;

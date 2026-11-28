@@ -276,7 +276,7 @@ static NsNode *try_reference(P *p, uint32_t sheet_id, bool explicit_sheet)
     size_t wl = p->tok.len;
     const char *w2;
     size_t wl2;
-    uint32_t r1, c1, r2, c2;
+    uint32_t r1 = 0, c1 = 0, r2 = 0, c2 = 0;
     uint8_t f1, f2;
     NsNode *n;
     if (parse_cell_word(w, wl, &r1, &c1, &f1)) {
@@ -414,7 +414,7 @@ static NsNode *parse_structured(P *p, const char *table)
             c1 = item;
         }
     }
-    if (!spec || (spec == NS_ST_THISROW && 0)) spec |= (spec ? 0 : NS_ST_DATA);
+    if (!spec) spec = NS_ST_DATA;
     n->u.st.col1 = c1;
     n->u.st.col2 = c2;
     n->u.st.spec = spec;
@@ -952,7 +952,7 @@ static const char *op_text(uint8_t op)
 
 static void ser_ref(const Ser *s, NsBuf *out, const NsNode *n)
 {
-    uint32_t r1, c1, r2, c2;
+    uint32_t r1 = 0, c1 = 0, r2 = 0, c2 = 0;
     uint8_t f = n->flags;
     const NsSheet *sheet = ns_book_sheet_by_id(s->book, n->u.ref.sheet_id);
     if (!sheet) { nsb_puts(out, "#REF!"); return; }

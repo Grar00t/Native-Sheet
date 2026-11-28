@@ -618,9 +618,68 @@ static void test_find_flash_misc(void)
     ns_app_free(app);
 }
 
+/* Known-answer tests: SHA-512 vectors from FIPS 180-4, protection hashes
+ * computed independently from the ECMA-376 algorithm description, so files
+ * protected by other programs open with the right password. */
+static void test_crypto(void)
+{
+    static const struct { const char *msg, *hex; } sha[] = {
+        {"", "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e"},
+        {"abc", "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"},
+        {"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu",
+         "8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909"},
+    };
+    for (size_t i = 0; i < NS_COUNT(sha); i++) {
+        uint8_t d[64];
+        char hex[129];
+        ns_sha512(sha[i].msg, strlen(sha[i].msg), d);
+        ns_hex(d, sizeof d, hex);
+        CHECK(!strcmp(hex, sha[i].hex), "SHA-512(\"%.10s\") = %s", sha[i].msg, hex);
+    }
+
+    NsBuf b = {0};
+    ns_base64((const uint8_t *)"\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f", 16, &b);
+    CHECK(!strcmp(nsb_cstr(&b), "AAECAwQFBgcICQoLDA0ODw=="), "base64 %s", nsb_cstr(&b));
+    NsBuf back = {0};
+    CHECK(ns_base64_decode(b.data, b.len, &back) && back.len == 16 && back.data[15] == 15, "base64 decode");
+    CHECK(!ns_base64_decode("A*==", 4, &back), "base64 rejects invalid characters");
+    nsb_free(&b);
+    nsb_free(&back);
+
+    char err[128];
+    const char *j1 = "{\"algorithmName\":\"SHA-512\",\"saltValue\":\"AAECAwQFBgcICQoLDA0ODw==\",\"spinCount\":\"100000\","
+        "\"hashValue\":\"M5SOVnbQG4SHyBnRVAYzAx8mPtxyyzMuWxcMv7tkyFO3MBXX9OJjklwPglNHdoHVkKPm4MPfUblqHmAsXfF5HA==\"}";
+    NsJson *p = nj_parse(j1, strlen(j1), err, sizeof err);
+    CHECK(p && ns_protect_check(p, "secret", ""), "ECMA-376 SHA-512 hash of \"secret\" accepted");
+    CHECK(p && !ns_protect_check(p, "Secret", ""), "wrong password rejected");
+    nj_free(p);
+    const char *j2 = "{\"workbookAlgorithmName\":\"SHA-512\",\"workbookSaltValue\":\"AAECAwQFBgcICQoLDA0ODw==\",\"workbookSpinCount\":\"10\","
+        "\"workbookHashValue\":\"/Iw/5qO9pfhn6NnWj0QHKXrEp0/GW8HX+hNDo1KEx1TYBlLxjIxmLO60tnTFNHfN0x4lxhAtgBiTA9PQZsqwuA==\"}";
+    p = nj_parse(j2, strlen(j2), err, sizeof err);
+    CHECK(p && ns_protect_check(p, "P\xc3\xa4ssw\xc3\xb6rd", "workbook"), "non-ASCII password hashed as UTF-16LE");
+    nj_free(p);
+
+    static const struct { const char *pw, *hash; } legacy[] = {{"password", "83AF"}, {"secret", "DAA7"}, {"abcdefghijklmno", "C6BC"}, {"a", "CE88"}};
+    for (size_t i = 0; i < NS_COUNT(legacy); i++) {
+        char json[64];
+        snprintf(json, sizeof json, "{\"password\":\"%s\"}", legacy[i].hash);
+        p = nj_parse(json, strlen(json), err, sizeof err);
+        CHECK(p && ns_protect_check(p, legacy[i].pw, ""), "legacy hash of \"%s\" is %s", legacy[i].pw, legacy[i].hash);
+        CHECK(p && !ns_protect_check(p, "wrong", ""), "legacy hash rejects a wrong password");
+        nj_free(p);
+    }
+
+    p = nj_obj();
+    ns_protect_set(p, "round trip", "");
+    CHECK(ns_protect_check(p, "round trip", "") && !ns_protect_check(p, "round trip ", ""), "set/check round trip");
+    CHECK(strlen(nj_get_str(p, "saltValue", "")) == 24, "16-byte salt stored");
+    nj_free(p);
+}
+
 int main(void)
 {
     ns_random_seed_os();
+    test_crypto();
     test_edit_undo();
     test_format_merge();
     test_structure_paste_fill();

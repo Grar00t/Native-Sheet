@@ -459,7 +459,6 @@ static const char *solve_linear(Solv *S, double *x, char *msg, size_t msglen)
         int nn = S->nonneg ? n : 2 * n;
         int extra = S->goal == 2 ? 2 : 0;
         int m = (int)nc + extra;
-        for (int j = 0; j < n; j++) if (S->is_int[j] && 0) m++;
         BB P;
         memset(&P, 0, sizeof P);
         P.n = nn;

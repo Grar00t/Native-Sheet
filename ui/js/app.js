@@ -6,7 +6,7 @@ import { el, a1, rectA1, colName, parseRange, splitSheet, quoteSheet, toast, deb
 import { icon } from './icons.js';
 import { Grid } from './grid.js';
 import { Editor } from './editor.js';
-import { Objects } from './objects.js';
+import { Objects, SMARTART_LAYOUTS, smartArtSvg } from './objects.js';
 import { Panes } from './panes.js';
 import { Ribbon, Menus } from './ribbon.js';
 import { Backstage } from './backstage.js';
@@ -133,14 +133,16 @@ class App {
     if (cmd === 'file') { this.renderTitle(); return; }
     if (['name', 'table', 'sheetOp', 'undo', 'script', 'query'].includes(cmd)) await this.loadNames();
     if (['pivot', 'query', 'scenario', 'solver', 'script', 'undo', 'props', 'sheetOp'].includes(cmd)) await this.loadBookMeta();
+    const changed = res.version !== this.grid.version;
     const sheetGone = !this.state.sheets.some((s) => s.id === this.grid.sheetId);
     if (this.state.active !== this.grid.sheetId || sheetGone) {
       this.grid.saveViewState();
       await this.grid.loadSheet(this.state.active);
-    } else if (res.version !== this.grid.version || cmd === 'sheetView' || cmd === 'undo') {
+    } else if (changed || cmd === 'sheetView' || cmd === 'undo') {
       await this.grid.refresh();
     }
-    if (['set', 'setRange', 'paste', 'fill', 'clear', 'undo', 'sort', 'pivot', 'query', 'insertDelete', 'table', 'script', 'goalSeek', 'solver', 'scenario', 'dataTable', 'series', 'removeDuplicates', 'filter', 'flashFill', 'subtotal', 'autoSum', 'fillDir', 'replace', 'calc'].includes(cmd)) this.objects.invalidateCharts();
+    // Any change can alter values a chart, slicer or timeline reads.
+    if (changed || cmd === 'undo') this.objects.invalidateCharts();
     this.renderTabs();
     this.renderTitle();
     this.panes.maybeRefresh();
@@ -812,6 +814,28 @@ class App {
     file.click();
   }
 
+  // Insert or edit a SmartArt graphic: a layout and an indented outline.
+  smartArtDialog(existing) {
+    const layout = D.select(Object.entries(SMARTART_LAYOUTS), existing ? existing.layout : 'process');
+    const text = el('textarea', { class: 'field', style: { minHeight: '140px', fontFamily: 'Consolas, monospace' } });
+    text.value = existing ? existing.text || '' : 'Plan\nBuild\nTest\nRelease';
+    const color = el('input', { type: 'color', value: existing ? existing.color || '#4472C4' : '#4472C4' });
+    const preview = el('div', { style: { height: '160px', border: '1px solid var(--line)', background: '#fff' } });
+    const draw = () => preview.replaceChildren(smartArtSvg({ layout: layout.value, text: text.value, color: color.value, w: 420, h: 160 }));
+    for (const x of [layout, text, color]) x.addEventListener('input', draw);
+    layout.addEventListener('change', draw);
+    draw();
+    D.dialog({
+      title: existing ? 'Edit SmartArt' : 'Choose a SmartArt Graphic', width: 520,
+      body: el('div', { class: 'form' }, ...D.row('Layout', layout), ...D.row('Text', text, 'One item per line. Indent with two spaces for a lower level (Hierarchy and List).'), ...D.row('Color', color), el('label', { text: 'Preview' }), preview),
+      buttons: [{ label: 'OK', primary: true, onClick: () => {
+        const obj = { layout: layout.value, text: text.value, color: color.value };
+        if (existing) return this.objects.update(existing.id, obj);
+        return this.objects.add({ type: 'smartart', ...obj, w: 420, h: 240, name: SMARTART_LAYOUTS[layout.value] });
+      } }, { label: 'Cancel' }],
+    });
+  }
+
   async recommendedChart() {
     const reg = await this.sortRegion();
     const ref = quoteSheet(this.sheet().name) + '!' + rectA1(reg.rect);
@@ -938,13 +962,17 @@ class App {
   }
 
   // Validation drop-down button, input message and visible notes.
-  hideCellButtons() {
-    for (const n of this.grid.overlay.querySelectorAll('.dv-button, .input-msg, .dv-list, .note-box')) n.remove();
+  hideCellButtons(includeList = true) {
+    for (const n of this.grid.overlay.querySelectorAll('.dv-button, .input-msg, .note-box' + (includeList ? ', .dv-list' : ''))) n.remove();
   }
 
+  // Re-placed on every redraw; an open validation list stays open while the
+  // selection is unchanged.
   positionCellButtons() {
     if (!this.grid || !this.grid.L) return;
-    this.hideCellButtons();
+    const list = this.grid.overlay.querySelector('.dv-list');
+    if (list && list.dataset.cell !== this.grid.sel.active.join(':')) list.remove();
+    this.hideCellButtons(false);
     const g = this.grid;
     if (this.showAllNotes) {
       for (const n of g.info.meta.notes || []) {
@@ -975,7 +1003,7 @@ class App {
     if (!items.length) return;
     const [r, c] = g.sel.active;
     const p = g.cellRect(r, c);
-    const list = el('div', { class: 'dv-list', role: 'listbox', style: { left: p.x + 'px', top: p.y + p.h + 'px', minWidth: p.w + 'px' } });
+    const list = el('div', { class: 'dv-list', role: 'listbox', 'data-cell': r + ':' + c, style: { left: p.x + 'px', top: p.y + p.h + 'px', minWidth: p.w + 'px' } });
     let idx = Math.max(0, items.indexOf(this.activeCell.display));
     const pick = (v) => { list.remove(); this.exec('set', { sheet: g.sheetId, r, c, text: v }); g.canvas.focus(); };
     items.forEach((v, i) => list.append(el('div', { text: v, class: i === idx ? 'active' : '', onmousedown: (e) => { e.preventDefault(); pick(v); } })));

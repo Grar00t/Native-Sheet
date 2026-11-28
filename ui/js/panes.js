@@ -1,11 +1,10 @@
 // Task panes docked at the right of the grid.
 
 import { api } from './api.js';
-import { el, a1, colName, parseRange, toast, initials } from './util.js';
+import { el, a1, parseRange, toast } from './util.js';
 import { CHART_TYPES, PALETTES } from './charts.js';
 import { SHAPES } from './objects.js';
 import { dialog, input, select, check, row, number, confirmBox, promptBox } from './dialogs.js';
-import { icon } from './icons.js';
 
 export class Panes {
   constructor(app) {
@@ -377,7 +376,7 @@ export class Panes {
   }
 
   columnMenu(anchor, col, q, refresh, toEnd) {
-    const add = (s) => { toEnd(); q.steps.push(s); refresh(); };
+    const add = (s) => { q.steps.push(s); toEnd(); refresh(); };
     this.app.menus.show(anchor, [
       { label: 'Sort Ascending', run: () => add({ op: 'sort', col }) },
       { label: 'Sort Descending', run: () => add({ op: 'sort', col, desc: true }) },
@@ -581,4 +580,3 @@ export class Panes {
 
 function fname(x) { return typeof x === 'string' ? x : x.field; }
 
-export { icon, initials, colName };

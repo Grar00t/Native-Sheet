@@ -2,7 +2,7 @@
 // review and page setup.
 
 import { api } from './api.js';
-import { el, a1, rectA1, colName, parseRange, splitSheet, quoteSheet, THEME_COLORS, STANDARD_COLORS, shade, toast, MAX_ROWS, MAX_COLS, fmtNum } from './util.js';
+import { el, a1, rectA1, colName, parseRange, splitSheet, THEME_COLORS, STANDARD_COLORS, shade, toast } from './util.js';
 
 let app;
 export function initDialogs(a) { app = a; }
@@ -66,6 +66,14 @@ export function dialog({ title, body, buttons = [], width, onClose, modal = true
   box.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Escape') { e.preventDefault(); close(); }
+    if (e.key === 'Tab' && modal) {
+      // Keep focus inside a modal dialog: wrap at either end.
+      const items = [...box.querySelectorAll('input, select, textarea, button, [tabindex="0"]')].filter((n) => !n.disabled && n.offsetParent !== null);
+      if (!items.length) { e.preventDefault(); return; }
+      const first = items[0], last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === box)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
     if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON' && !e.target.classList.contains('noenter')) {
       const primary = foot.querySelector('.btn.primary');
       if (primary) { e.preventDefault(); primary.click(); }
@@ -1219,7 +1227,3 @@ export async function workbookStats() {
   const rowsT = [['Current sheet', ''], ['End of sheet', s.lastCell || '(empty)'], ['Cells with data', s.sheetCells], ['Formulas', s.sheetFormulas], ['Workbook', ''], ['Sheets', s.sheets], ['Cells with data', s.cells], ['Formulas', s.formulas], ['Tables', s.tables], ['PivotTables', s.pivots], ['Charts', s.charts], ['Other objects', s.objects - s.charts], ['Defined names', s.names], ['Queries', s.queries], ['Notes', s.notes], ['Comments', s.comments]];
   dialog({ title: 'Workbook Statistics', body: el('table', { class: 'dt' }, ...rowsT.map(([k, v]) => el('tr', {}, v === '' ? el('th', { text: k, colspan: '2' }) : el('td', { text: k }), v === '' ? null : el('td', { class: 'num', text: String(v) })))), buttons: [{ label: 'OK', primary: true }] });
 }
-
-export function rowColSizeAuto(axis) { app.autofit(axis); }
-
-export { fmtNum, MAX_ROWS, MAX_COLS, quoteSheet };
