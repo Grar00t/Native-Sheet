@@ -169,6 +169,31 @@ export class Ribbon {
     this.current = 'home';
     this.controls = [];
     this.collapsed = false;
+    let pending = false;
+    new ResizeObserver(() => {
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(() => { pending = false; this.fit(); });
+    }).observe(this.body);
+    this.body.addEventListener('scroll', () => this.markOverflow(), { passive: true });
+  }
+
+  // Groups with large buttons are compacted from the right (large buttons
+  // become one-line icon and label rows) until the ribbon fits. Whatever
+  // still does not fit scrolls, with a fade marking the hidden part.
+  fit() {
+    const groups = [...this.body.querySelectorAll('.rgroup')];
+    for (const g of groups) g.classList.remove('compact');
+    for (let i = groups.length - 1; i >= 0 && this.body.scrollWidth > this.body.clientWidth + 1; i--) {
+      if (groups[i].querySelector('.rbtn.large')) groups[i].classList.add('compact');
+    }
+    this.markOverflow();
+  }
+
+  markOverflow() {
+    const b = this.body;
+    b.classList.toggle('more-right', b.scrollLeft + b.clientWidth < b.scrollWidth - 2);
+    b.classList.toggle('more-left', b.scrollLeft > 2);
   }
 
   tabs() {
@@ -198,7 +223,9 @@ export class Ribbon {
     this.controls = [];
     const groups = this.groups(this.current);
     this.body.replaceChildren(...groups.map((g) => this.group(g)));
+    this.body.scrollLeft = 0;
     this.update();
+    this.fit();
   }
 
   toggle() {
@@ -226,7 +253,8 @@ export class Ribbon {
     const iconOnly = it.size === 'icon';
     const btn = el('button', { class: 'rbtn' + (large ? ' large' : '') + (iconOnly ? ' icon-only' : ''), title: (it.title || it.label) + (it.key ? ` (${it.key})` : ''), 'aria-label': it.label });
     if (it.icon) btn.append(el('span', { html: icon(it.icon), style: { display: 'contents' } }));
-    if (!iconOnly && it.label) btn.append(el('span', { text: it.label }));
+    const lab = !iconOnly && it.label ? el('span', { class: 'lab', text: it.label }) : null;
+    if (lab) btn.append(lab);
     if (it.color) {
       btn.classList.add('swatch-btn');
       const bar = el('span', { class: 'bar' });
@@ -236,7 +264,11 @@ export class Ribbon {
     const entry = { it, btn };
     this.controls.push(entry);
     if (it.menu && !it.run) {
-      btn.append(el('span', { class: 'caret', text: '▾' }));
+      // On a large button the caret follows the label text, so a two-line
+      // label does not push it into the group name below.
+      const caret = el('span', { class: 'caret', text: '▾', 'aria-hidden': 'true' });
+      if (large && lab) lab.append('\u00a0', caret);
+      else btn.append(caret);
       btn.addEventListener('click', () => this.openMenu(btn, it));
       return btn;
     }

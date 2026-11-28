@@ -146,6 +146,26 @@ static void test_format_merge(void)
     /* Whole column formatting goes to the column style. */
     CHECK(ok(app, "format", "{\"ranges\":[[0,7,1048575,7]],\"patch\":{\"fill\":\"#FFFF00\"}}"), "column format");
     CHECK(ns_style_get(app->book, ns_cell_style(sheet(app, 0), 5000, 7))->fill == 0xFFFF00, "column style applies to new cells");
+
+    /* A number format widens a default-width column so a formula result
+     * fits; undo restores the width. A column sized by hand keeps it. */
+    put(app, "J1", "152474.75");
+    put(app, "J2", "=J1*1000");
+    float w0 = ns_col_width(sheet(app, 0), 9);
+    CHECK(ok(app, "format", "{\"ranges\":[[0,9,1,9]],\"patch\":{\"fmt\":\"#,##0.00\"}}"), "number format on J1:J2");
+    float w1 = ns_col_width(sheet(app, 0), 9);
+    CHECK(w1 > w0 && w1 >= 14 * 7, "column widened for 152,474,750.00: %g -> %g", w0, w1);
+    CHECK(ok(app, "undo", "{}"), "undo format");
+    CHECK(ns_col_width(sheet(app, 0), 9) == w0, "undo restores the width: %g", ns_col_width(sheet(app, 0), 9));
+    CHECK(ok(app, "dims", "{\"axis\":\"cols\",\"a\":9,\"z\":9,\"size\":40}"), "set width by hand");
+    CHECK(ok(app, "format", "{\"ranges\":[[0,9,1,9]],\"patch\":{\"fmt\":\"#,##0.00\"}}"), "format again");
+    CHECK(ns_col_width(sheet(app, 0), 9) == 40, "explicit width kept: %g", ns_col_width(sheet(app, 0), 9));
+
+    /* Typing a long number widens; undo restores. */
+    w0 = ns_col_width(sheet(app, 0), 11);
+    put(app, "L1", "$1,234,567.89");
+    CHECK(ns_col_width(sheet(app, 0), 11) > w0, "typed currency widens the column");
+    CHECK(ok(app, "undo", "{}") && ns_col_width(sheet(app, 0), 11) == w0, "undo restores the typed width");
     ns_app_free(app);
 }
 

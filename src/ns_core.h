@@ -189,6 +189,8 @@ typedef struct NsDim {
     uint8_t  level;    /* outline level 0..7 */
     uint8_t  collapsed;
     uint8_t  filtered; /* hidden by an AutoFilter, independent of hidden */
+    uint8_t  autosize; /* size chosen automatically to fit a number; it may
+                          grow again, unlike a size the user set */
     uint32_t style;
 } NsDim;
 

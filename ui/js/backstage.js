@@ -15,7 +15,8 @@ export class Backstage {
   open(page = 'info') {
     this.root.hidden = false;
     const pages = [['home', 'Home'], ['new', 'New'], ['open', 'Open'], ['info', 'Info'], ['save', 'Save'], ['saveas', 'Save As'], ['download', 'Save a Copy'], ['print', 'Print'], ['share', 'Share'], ['export', 'Export']];
-    const nav = el('nav', { class: 'bs-nav' }, el('button', { class: 'back', text: '←', title: 'Back', 'aria-label': 'Back', onclick: () => this.close() }));
+    const nav = el('nav', { class: 'bs-nav' }, el('button', { class: 'back', text: '←', title: 'Back', 'aria-label': 'Back', onclick: () => this.close() }),
+      el('div', { class: 'wordmark', text: 'Native Sheet' }));
     const main = el('div', { class: 'bs-main' });
     const show = (p) => {
       [...nav.querySelectorAll('button[data-p]')].forEach((b) => b.classList.toggle('on', b.dataset.p === p));
@@ -167,14 +168,14 @@ export class Backstage {
       block('save', 'AutoSave', st.autosave ? 'AutoSave is on: changes are written to the file a few seconds after you stop typing.' : 'Turn on AutoSave from the title bar after saving to a file.'));
     const props = st.props || {};
     const stats = await api('bookStats', { sheet: this.app.grid.sheetId });
-    const field = (key, label) => {
-      const inp = el('input', { value: props[key] || '', placeholder: 'Add a ' + label.toLowerCase() });
+    const field = (key, label, placeholder) => {
+      const inp = el('input', { value: props[key] || '', placeholder, 'aria-label': label });
       inp.addEventListener('change', () => this.app.exec('props', { patch: { [key]: inp.value || null } }));
       return el('tr', {}, el('td', { text: label }), el('td', {}, inp));
     };
     const right = el('div', {}, el('h2', { text: 'Properties' }), el('table', { class: 'props' },
       el('tr', {}, el('td', { text: 'Size' }), el('td', { text: `${stats.cells} cells, ${stats.formulas} formulas` })),
-      field('title', 'Title'), field('subject', 'Subject'), field('keywords', 'Tags'), field('category', 'Categories'), field('description', 'Comments'), field('creator', 'Author'), field('company', 'Company'),
+      field('title', 'Title', 'Add a title'), field('subject', 'Subject', 'Add a subject'), field('keywords', 'Tags', 'Add tags'), field('category', 'Categories', 'Add a category'), field('description', 'Comments', 'Add comments'), field('creator', 'Author', 'Add an author'), field('company', 'Company', 'Add a company'),
       el('tr', {}, el('td', { text: 'Sheets' }), el('td', { text: String(stats.sheets) }))));
     m.append(el('div', { class: 'bs-info' }, left, right));
   }

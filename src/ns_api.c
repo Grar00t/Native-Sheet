@@ -1775,19 +1775,25 @@ static bool h_copy_text(Ctx *c)
 
 /* A number or date typed into a column of default width widens the column
  * so it does not display as ####, as other spreadsheet programs do. */
-static void widen_for_number(Ctx *c, NsSheet *s, uint32_t r, uint32_t col)
+/* A number in a column whose width was never set widens the column so that
+ * it is not shown as ####, as other spreadsheet programs do when a number is
+ * typed or a number format is applied. Formula results count only when a
+ * format is applied. Rectangle snapshots record column dimensions, so undo
+ * restores the width. */
+static void widen_for_number(Ctx *c, NsSheet *s, uint32_t r, uint32_t col, bool formulas)
 {
     NsCell *cell = ns_cell_get(s, r, col);
-    if (!cell || cell->f || cell->v.t != NV_NUM) return;
+    if (!cell || (cell->f && !formulas)) return;
+    if ((cell->f ? ns_sheet_value(s, r, col) : cell->v).t != NV_NUM) return;
     NsDim *d = ns_col_dim(s, col, false);
-    if (d && d->size > 0) return; /* the width was set explicitly */
+    if (d && d->size > 0 && !d->autosize) return; /* the width was set explicitly */
     char *disp = ns_cell_display(c->b, s, r, col, NULL);
     float size = ns_style_get(c->b, cell->style)->size;
     float need = (float)ns_utf8_count(disp, strlen(disp)) * 7.0f * (size > 0 ? size / 11.0f : 1.0f) + 10;
     free(disp);
-    if (need > s->def_col_w) {
+    if (need > (d && d->size > 0 ? d->size : s->def_col_w)) {
         NsDim *nd = ns_col_dim(s, col, true);
-        if (nd) nd->size = NS_MIN(need, 255.0f * 7 + 5);
+        if (nd) { nd->size = NS_MIN(need, 255.0f * 7 + 5); nd->autosize = 1; }
     }
 }
 
@@ -1840,7 +1846,7 @@ static bool apply_input(Ctx *c, NsSheet *s, uint32_t r, uint32_t col, const char
     if (m) { r = m->r1; col = m->c1; }
     char err[200];
     if (!ns_set_input(b, s, r, col, text, len, true, err, sizeof err)) return fail(c, 400, "%s", err);
-    widen_for_number(c, s, r, col);
+    widen_for_number(c, s, r, col, false);
     return true;
 }
 
@@ -1916,7 +1922,7 @@ static bool h_set_range(Ctx *c)
                 ns_set_value(c->b, s, rr, cc, nv_cstr(&a, t));
                 ns_arena_free(&a);
             } else if (i < 1000) {
-                widen_for_number(c, s, rr, cc);
+                widen_for_number(c, s, rr, cc, false);
             }
         }
     }
@@ -2145,6 +2151,17 @@ static bool h_format(Ctx *c)
     }
     for (int i = 0; i < 17; i++) stylemap_free(&maps[i]);
     for (int i = 0; i < 16; i++) nj_free(bp[i]);
+    const char *nf = patch ? nj_get_str(patch, "fmt", NULL) : NULL;
+    if (nf && strcmp(nf, "General") != 0) {
+        for (size_t i = 0; i < n; i++) {
+            NsRect u = clip_used(s, rs[i]);
+            for (uint32_t row = u.r1; row <= u.r2 && row < s->nrows; row++) {
+                NsRow *rw = &s->rows[row];
+                for (uint32_t k = 0; k < rw->n; k++)
+                    if (rw->cells[k].col >= u.c1 && rw->cells[k].col <= u.c2) widen_for_number(c, s, row, rw->cells[k].col, true);
+            }
+        }
+    }
     char *ref = rect_a1(rs[0]);
     log_change(c, s, ref, "Format", NULL, NULL);
     free(ref);
@@ -2256,12 +2273,13 @@ static bool h_dims(Ctx *c)
         if (size) {
             double v = nj_as_num(size, 0);
             d->size = (float)NS_MAX(0, NS_MIN(v, rows ? 546.0 * 4 / 3 : 255.0 * 7 + 5));
+            d->autosize = 0;
             if (v <= 0) d->hidden = 1;
             else if (!hidden) d->hidden = 0;
         }
         if (sizes && i - a < sizes->count) {
             double v = nj_as_num(sizes->items[i - a], 0);
-            if (v > 0) d->size = (float)NS_MIN(v, rows ? 728.0 : 1790.0);
+            if (v > 0) { d->size = (float)NS_MIN(v, rows ? 728.0 : 1790.0); d->autosize = 0; }
         }
         if (hidden) d->hidden = nj_as_num(hidden, 0) != 0;
     }
@@ -2382,7 +2400,7 @@ static bool h_paste(Ctx *c)
             NsDim *sd = ns_col_dim(ss, from.c1 + k, false);
             for (uint32_t rc = 0; rc < rep_c; rc++) {
                 NsDim *dd = ns_col_dim(ds, dst.c1 + rc * w + k, true);
-                if (dd) dd->size = sd ? sd->size : 0;
+                if (dd) { dd->size = sd ? sd->size : 0; dd->autosize = 0; }
             }
         }
         c->b->version++;

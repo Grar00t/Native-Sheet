@@ -1267,7 +1267,7 @@ class App {
   renderTitle() {
     const st = this.state;
     document.getElementById('doc-title').textContent = st.title;
-    document.getElementById('doc-state').textContent = st.readonly ? '• Read-Only' : st.dirty ? '• Unsaved changes' : st.path ? '• Saved' : '';
+    document.getElementById('doc-state').textContent = st.readonly ? 'Read-only' : st.dirty ? 'Unsaved changes' : st.path ? 'Saved' : '';
     document.title = st.title + ' - Native Sheet';
     document.getElementById('autosave').checked = !!st.autosave;
     const qat = document.getElementById('qat');

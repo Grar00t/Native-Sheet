@@ -514,6 +514,9 @@ struct NsSnapshot {
     NsRect     rect;
     SnapCell  *cells;
     size_t     ncells;
+    NsDim     *cols;  /* dimensions of columns rect.c1.. (typing or formatting
+                         a number may widen its column) */
+    uint32_t   ncols;
     /* SHEET / BOOK */
     SheetData *sheets;
     size_t     nsheets;
@@ -596,6 +599,13 @@ NsSnapshot *ns_snapshot_rect(NsBook *b, NsSheet *s, NsRect rect)
     snap->sheet_id = s->id;
     snap->rect = rect;
     snap->cells = snap_cells(snap, s, rect, &snap->ncells);
+    if (rect.c1 < s->ncoldim) {
+        uint32_t end = NS_MIN(rect.c2 + 1, s->ncoldim);
+        snap->ncols = end - rect.c1;
+        snap->cols = ns_alloc(sizeof(NsDim) * snap->ncols);
+        memcpy(snap->cols, s->coldim + rect.c1, sizeof(NsDim) * snap->ncols);
+        snap->bytes += sizeof(NsDim) * snap->ncols;
+    }
     return snap;
 }
 
@@ -655,6 +665,7 @@ void ns_snapshot_free(NsSnapshot *snap)
 {
     if (!snap) return;
     free_snap_cells(snap->cells, snap->ncells);
+    free(snap->cols);
     for (size_t i = 0; i < snap->nsheets; i++) free_sheet_data(&snap->sheets[i]);
     free(snap->sheets);
     for (size_t i = 0; i < snap->nnames; i++) {
@@ -733,6 +744,9 @@ void ns_snapshot_restore(NsBook *b, const NsSnapshot *snap)
         if (!s) return;
         clear_rect(b, s, snap->rect);
         restore_cells(b, s, snap->cells, snap->ncells);
+        /* Columns the snapshot did not cover had default dimensions then. */
+        for (uint32_t c = snap->rect.c1; c <= snap->rect.c2 && c < s->ncoldim; c++)
+            s->coldim[c] = c - snap->rect.c1 < snap->ncols ? snap->cols[c - snap->rect.c1] : (NsDim){0};
         ns_mark_changed(b, s->id, snap->rect.r1, snap->rect.c1, snap->rect.r2, snap->rect.c2);
         b->version++;
         return;

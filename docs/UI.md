@@ -135,6 +135,29 @@ an HTML table in a hidden print container (fonts, fills, borders, merges,
 headers and footers with `&P`, `&N`, `&D`, `&T`, `&F`, `&A`), and calls
 `window.print()`. `@media print` rules in `app.css` hide everything else.
 
+## Ribbon fitting
+
+`Ribbon.fit()` runs after each render and on every resize. While the ribbon
+is wider than the window it compacts groups from the right: their large
+buttons become one-line icon-and-label rows, three to a column. Whatever
+still does not fit scrolls horizontally, and a fade on the clipped edge
+shows that more commands are there. Menu carets on large buttons follow the
+label text, so a two-line label never pushes a caret into the group name.
+
+## Visual system
+
+The chrome borrows from the ledger pad that spreadsheets descend from:
+green-grey ruled paper (`--paper`, `--header-bg`), blue-black ink for text
+(`--text`), an iron-gall indigo for selection, focus and active controls
+(`--accent`), and the accountant's red double rule (`--ledger-red`) drawn
+under the title bar and under the active sheet's tab, the way a final total
+is ruled off. Cells are never tinted; they belong to the document. Type is
+the system sans-serif for controls and a locally installed book face
+(`--font-display`: Iowan Old Style, Charter, Cambria or Georgia, whichever
+exists) for the document title, dialog and pane titles and the File view.
+No font or image is downloaded. Figures in the status bar are tabular so
+values do not shift as they change.
+
 ## Theme and preferences
 
 Colours, spacing and type are CSS custom properties on `:root`. The dark

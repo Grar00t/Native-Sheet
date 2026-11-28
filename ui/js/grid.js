@@ -19,6 +19,33 @@ const ICON_SETS = {
   '3Flags': ['#E74C3C', '#F1C40F', '#2ECC71'],
 };
 
+// Shortens a General-format number to fit `avail` pixels: fewer decimals
+// first (152474.75 -> 152474.8 -> 152475), then scientific notation
+// (1.5E+05). Returns null when even the shortest form does not fit.
+export function fitGeneral(text, avail, measure) {
+  const n = Number(text);
+  if (!Number.isFinite(n) || /[^0-9eE.+-]/.test(text)) return null;
+  const sci = (p) => {
+    const [m, e] = n.toExponential(p).split('e');
+    const exp = Math.abs(+e);
+    return m.replace(/\.?0+$/, '') + 'E' + (+e < 0 ? '-' : '+') + (exp < 10 ? '0' : '') + exp;
+  };
+  if (!/[eE]/.test(text)) {
+    const dot = text.indexOf('.');
+    const decimals = dot < 0 ? 0 : text.length - dot - 1;
+    for (let d = decimals - 1; d >= 0; d--) {
+      const s = n.toFixed(d).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+      if (s === '0' || s === '-0') break; // small numbers keep their digits in scientific form
+      if (measure(s) <= avail) return s;
+    }
+  }
+  for (let p = 5; p >= 0; p--) {
+    const s = sci(p);
+    if (measure(s) <= avail) return s;
+  }
+  return null;
+}
+
 export class Grid {
   constructor(app, wrap) {
     this.app = app;
@@ -585,9 +612,14 @@ export class Grid {
       tw = ctx.measureText(text).width;
     }
     if (isNum && tw > rect.w - pad * 2 + 1 && !merged) {
-      // Numbers never overflow: show #s like other spreadsheet programs.
-      const hashW = ctx.measureText('#').width;
-      text = '#'.repeat(Math.max(1, Math.floor((rect.w - pad * 2) / hashW)));
+      // Numbers never overflow. General format rounds to fit; anything else,
+      // or a General number that cannot fit at all, shows #s.
+      const fitted = (st.fmt || 'General') === 'General' ? fitGeneral(text, rect.w - pad * 2 + 1, (s) => ctx.measureText(s).width) : null;
+      if (fitted) text = fitted;
+      else {
+        const hashW = ctx.measureText('#').width;
+        text = '#'.repeat(Math.max(1, Math.floor((rect.w - pad * 2) / hashW)));
+      }
       tw = ctx.measureText(text).width;
     }
     const baseY = st.vat === 'top' ? rect.y + lineH * 0.85 + 1 : st.vat === 'center' ? rect.y + rect.h / 2 + lineH * 0.3 : rect.y + rect.h - 4 * z;
@@ -748,7 +780,7 @@ export class Grid {
 
   drawSelection(rows, cols) {
     const ctx = this.ctx;
-    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#0e7490';
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#3a3f9e';
     const pxRect = (rc) => {
       const r1 = rc[0], c1 = rc[1];
       const r2 = Math.min(rc[2], rows[rows.length - 1].r + 1), c2 = Math.min(rc[3], cols[cols.length - 1].c + 1);
@@ -948,10 +980,10 @@ export class Grid {
   drawHeaders(L) {
     const ctx = this.ctx;
     const css = getComputedStyle(document.documentElement);
-    const bg = css.getPropertyValue('--header-bg').trim() || '#f3f3f3';
-    const selBg = css.getPropertyValue('--header-sel').trim() || '#d2e7ec';
-    const txt = css.getPropertyValue('--header-text').trim() || '#444';
-    const accent = css.getPropertyValue('--accent').trim() || '#0e7490';
+    const bg = css.getPropertyValue('--header-bg').trim() || '#f1f4ee';
+    const selBg = css.getPropertyValue('--header-sel').trim() || '#dfe1f4';
+    const txt = css.getPropertyValue('--header-text').trim() || '#4d5263';
+    const accent = css.getPropertyValue('--accent').trim() || '#3a3f9e';
     const line = css.getPropertyValue('--line').trim() || '#d6d6d6';
     const oh = this.outlineH(), ow = this.outlineW();
     const hh = L.hh, hw = L.hw;
