@@ -5,7 +5,6 @@
 #define MAX_LAMBDA_DEPTH 1000
 #define MATERIALISE_LIMIT 100000u
 
-bool ns_table_area(NsBook *b, NsSheet *home, uint32_t row, uint32_t col, const NsNode *st, NsArea *out);
 NsValue ns_calc_dirty_formula(NsBook *b, NsFormula *f); /* ns_calc.c */
 
 void ns_eval_init(NsEval *e, NsBook *b, NsSheet *s, uint32_t row, uint32_t col, NsArena *arena)

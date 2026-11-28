@@ -1446,7 +1446,6 @@ static void push_area(NsArea **out, uint32_t *n, size_t *cap, NsArea a)
     *n = (uint32_t)count;
 }
 
-bool ns_table_area(NsBook *b, NsSheet *home, uint32_t row, uint32_t col, const NsNode *st, NsArea *out);
 
 static void collect(NsBook *b, NsSheet *home, uint32_t row, uint32_t col, const NsNode *n, NsArea **out, uint32_t *cnt,
                     size_t *cap, uint32_t *flags, int depth)
