@@ -1,9 +1,0 @@
-# Architecture
-The authoritative engine is C11. `khz_rational.c` normalizes and checks exact values; `khz_wide.h` supplies private two-limb intermediates. It does not change the public numeric representation.
-`khz_formula.c` parses/builds native IR. `khz_formula_eval.c` evaluates it. `khz_formula_deps.c` installs formulas, tracks dependencies and performs filtered topological recalculation. `khz_grid.c` owns sparse-coordinate indexing and arena-backed cells/edges.
-`khz_cell.c`, `khz_hash.c` and `khz_sheet.c` implement revisioned cell proofs and commit history. `khz_ledger.c` optionally persists proof metadata in system SQLite.
-`khz_xlsx.c` writes a narrow XLSX package. `khz_xlsx_reader.c` validates ZIP framing and decodes members through `khz_inflate.c`; `khz_xlsx_reader_parse.c` implements the supported XML subset.
-`KHZ.Sheet.Core` provides P/Invoke, managed parsing and OPC editing. It must not become a second arithmetic engine. `KHZ.Sheet.Desktop` is the Windows WPF client.
-`WorkbookObjects.cs` defines immutable table/chart/theme metadata. `WorkbookObjectsSession.cs` integrates it with the native sheet without changing cell coordinates. `ChartView` is a WPF renderer over evaluated rational samples. Metadata is outside the native proof/ABI. Localization resources and approximate numeric cell kinds remain absent.
-`NativeSheetXlsxExtensions` invokes the native value/formula writer. The desktop presentation serializer then uses bounded `OpcPackage`/`BoundedXml` to add style, dimension, theme, table and chart parts. The importer stages all supported values and presentation in a separate worksheet session before publishing. Low-level OPC payload preservation is a different contract from this reconstruction path.
-The native ABI remains version 96. No public structure layout was changed by this intervention.

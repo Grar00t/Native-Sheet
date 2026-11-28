@@ -1,0 +1,119 @@
+# Engine behaviour through cells: recalculation, spilling, names, tables.
+@set A1 1
+@set A2 =A1+1
+@set A3 =A2*10
+@check A3 => 20
+@set A1 5
+@check A2 => 6
+@check A3 => 60
+
+# Long dependency chains are ordered without recursion.
+@set C1 1
+@set C2 =C1+1
+@set C3 =C2+1
+@set C4 =C3+1
+@set C5 =SUM(C1:C4)
+@check C5 => 10
+@set C1 100
+@check C5 => 406
+
+# Ranges see cells created after the formula.
+@set E1 =SUM(D1:D10)
+@set D7 3
+@check E1 => 3
+@set D9 4
+@check E1 => 7
+
+# Dynamic arrays spill and can be referenced with #.
+@set G1 =SEQUENCE(3)
+@check G1 => 1
+@check G3 => 3
+@set H1 =SUM(G1#)
+@check H1 => 6
+@set I1 =G2*100
+@check I1 => 200
+# A value in the spill area blocks the spill.
+@set G2 x
+@check G1 => #SPILL!
+@check I1 => #VALUE!
+@set G2
+@check G1 => 1
+@check G2 => 2
+@check H1 => 6
+
+# Spill size follows its inputs.
+@set K1 2
+@set L1 =SEQUENCE(K1)
+@set M1 =ROWS(L1#)
+@check M1 => 2
+@set K1 4
+@check M1 => 4
+@check L4 => 4
+
+# Circular references evaluate to 0 without iterative calculation; a
+# formula that reads a cycle member still evaluates.
+@set N1 =N2+1
+@set N2 =N1+1
+@set N3 =N1+5
+@check N1 => 0
+@check N2 => 0
+@check N3 => 5
+@set N2 7
+@check N1 => 8
+
+# Names, including names that refer to ranges.
+@name Prices Sheet1!$D$1:$D$10
+@set O1 =SUM(Prices)
+@check O1 => 7
+@set D1 10
+@check O1 => 17
+
+# Tables and structured references.
+@reset
+@set A1 Item
+@set B1 Qty
+@set C1 Price
+@set A2 pen
+@set B2 3
+@set C2 1.5
+@set A3 ink
+@set B3 2
+@set C3 4
+@set D1 Total
+@table Sales A1:D3
+=SUM(Sales[Qty]) => 5
+=COLUMNS(Sales) => 4
+=SUMPRODUCT(Sales[Qty],Sales[Price]) => 12.5
+=ROWS(Sales[#All]) => 3
+=ROWS(Sales) => 2
+=Sales[[#Headers],[Price]] => "Price"
+=INDEX(Sales[Item],2) => "ink"
+=COLUMNS(Sales[[Qty]:[Price]]) => 2
+@set D2 =[@Qty]*[@Price]
+@check D2 => 4.5
+@set E3 =Sales[@Qty]*2
+@check E3 => 4
+@set E2 =[@Qty]
+@check E2 => #VALUE!
+=SUM(Sales[Nope]) => #REF!
+
+# Cross-sheet references and quoting.
+@reset
+@sheet My Data
+@set 'My Data'!A1 41
+@set A1 ='My Data'!A1+1
+@check A1 => 42
+=SUM('My Data'!A1:A5) => 41
+=Missing!A1 => #REF!
+
+# Operators and coercion in cells.
+@set B1 ="2"*3
+@check B1 => 6
+@set B2 =TRUE+1
+@check B2 => 2
+@set B3 =A1:A2+1
+@check B3 => 43
+@set C1 =@A1:A3
+@check C1 => 42
+@set C5 =@A1:A3
+@check C5 => #VALUE!
