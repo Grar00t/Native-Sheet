@@ -189,6 +189,7 @@ export class Objects {
     chartSheet.hidden = true;
     const seen = new Set();
     const L = g.L || g.layout();
+    this.clipToCells();
     for (const o of this.list()) {
       seen.add(o.id);
       let node = this.nodes.get(o.id);
@@ -571,18 +572,35 @@ export class Objects {
 
   // ---- ink ----
 
+  // Pointer events cover mouse, pen and touch. The layer captures the
+  // pointer, so a stroke ends wherever the button is released, and points
+  // are kept inside the cell area, never over the row or column headers.
   startInk(tool, color, width) {
     this.stopInk();
     const g = this.app.grid;
     const layer = el('div', { class: 'ink-layer' + (tool === 'eraser' ? ' eraser' : '') });
     g.wrap.append(layer);
     this.ink = { layer, tool, color, width };
-    let pts = null, svg = null, line = null;
-    layer.addEventListener('mousedown', (e) => {
+    this.clipToCells();
+    let pts = null, svg = null, line = null, pointer = null;
+    const at = (e) => {
+      const L = g.L || g.layout();
       const r = layer.getBoundingClientRect();
-      const x = e.clientX - r.left, y = e.clientY - r.top;
+      const x = Math.min(Math.max(e.clientX - r.left, L.hw), layer.clientWidth);
+      const y = Math.min(Math.max(e.clientY - r.top, L.hh), layer.clientHeight);
+      return [x, y];
+    };
+    const end = () => {
+      if (pointer !== null && layer.hasPointerCapture(pointer)) layer.releasePointerCapture(pointer);
+      pointer = null;
+    };
+    layer.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || pointer !== null) return;
+      e.preventDefault();
+      pointer = e.pointerId;
+      layer.setPointerCapture(pointer);
       if (tool === 'eraser') { this.eraseAt(e.clientX, e.clientY); return; }
-      pts = [[x, y]];
+      pts = [at(e)];
       svg = document.createElementNS(SVGNS, 'svg');
       Object.assign(svg.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none' });
       line = document.createElementNS(SVGNS, 'polyline');
@@ -594,14 +612,25 @@ export class Objects {
       svg.append(line);
       layer.append(svg);
     });
-    layer.addEventListener('mousemove', (e) => {
-      if (tool === 'eraser' && e.buttons === 1) { this.eraseAt(e.clientX, e.clientY); return; }
+    layer.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== pointer) return;
+      if (tool === 'eraser') { this.eraseAt(e.clientX, e.clientY); return; }
       if (!pts) return;
-      const r = layer.getBoundingClientRect();
-      pts.push([e.clientX - r.left, e.clientY - r.top]);
+      // Coalesced events keep the points the browser merged between frames,
+      // so fast strokes stay curved instead of becoming straight segments.
+      const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+      for (const ev of events.length ? events : [e]) pts.push(at(ev));
       line.setAttribute('points', pts.map((p) => p.join(',')).join(' '));
     });
-    layer.addEventListener('mouseup', async () => {
+    layer.addEventListener('pointercancel', (e) => {
+      if (e.pointerId !== pointer) return;
+      end();
+      if (svg) svg.remove();
+      pts = null;
+    });
+    layer.addEventListener('pointerup', async (e) => {
+      if (e.pointerId !== pointer) return;
+      end();
       if (!pts) return;
       const z = g.zoom;
       const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
@@ -632,5 +661,14 @@ export class Objects {
 
   stopInk() {
     if (this.ink) { this.ink.layer.remove(); this.ink = null; }
+  }
+
+  // Objects and ink are drawn in the cell area only, as in the desktop
+  // application: they pass under the row and column headers.
+  clipToCells() {
+    const L = this.app.grid.L || this.app.grid.layout();
+    const clip = `inset(${L.hh}px 0 0 ${L.hw}px)`;
+    this.layer.style.clipPath = clip;
+    if (this.ink) this.ink.layer.style.clipPath = clip;
   }
 }

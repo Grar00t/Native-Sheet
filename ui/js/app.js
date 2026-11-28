@@ -1533,6 +1533,7 @@ class App {
     if (e.ctrlKey && (e.key === 'p' || e.key === 'P')) { e.preventDefault(); this.backstage.open('print'); return; }
     if (e.key === 'F12') { e.preventDefault(); this.backstage.open('saveas'); return; }
     if (this.objects && this.objects.selected && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); this.objects.remove(this.objects.selected); return; }
+    if (this.drawMode && e.key === 'Escape') { e.preventDefault(); this.setDraw(null); this.focusGrid(); return; }
     if (this.objects && this.objects.selected && e.key === 'Escape') { this.objects.select(null); this.focusGrid(); return; }
     if (e.target === document.body && !this.editing) this.onGridKey(e);
   }
