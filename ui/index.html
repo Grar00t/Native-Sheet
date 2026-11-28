@@ -1,2 +1,108 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Native Sheet</title></head><body>placeholder</body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Native Sheet</title>
+<link rel="stylesheet" href="app.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<div id="app" class="app" hidden>
+  <header class="titlebar" id="titlebar">
+    <div class="appmark" aria-hidden="true">NS</div>
+    <div class="qat" id="qat" role="toolbar" aria-label="Quick Access Toolbar"></div>
+    <div class="title-center">
+      <label class="autosave" title="Save automatically to the open file">
+        <span>AutoSave</span>
+        <input type="checkbox" id="autosave" role="switch">
+        <span class="switch" aria-hidden="true"></span>
+      </label>
+      <span class="doc-title" id="doc-title">Book1</span>
+      <span class="doc-state" id="doc-state"></span>
+    </div>
+    <div class="search" id="search-wrap">
+      <input id="search" type="search" placeholder="Search (Alt+Q)" aria-label="Search commands and help" autocomplete="off">
+      <div class="search-results" id="search-results" role="listbox" hidden></div>
+    </div>
+    <div class="presence" id="presence" aria-label="People editing"></div>
+    <button class="title-btn" id="btn-comments" title="Comments">Comments</button>
+    <button class="title-btn" id="btn-share" title="Open this workbook in another window">Share</button>
+  </header>
+
+  <nav class="ribbon-tabs" id="ribbon-tabs" role="tablist" aria-label="Ribbon"></nav>
+  <section class="ribbon" id="ribbon" role="tabpanel"></section>
+
+  <div class="infobar" id="infobar" hidden></div>
+
+  <div class="formula-bar" id="formula-bar">
+    <div class="namebox-wrap">
+      <input id="namebox" class="namebox" aria-label="Name Box" spellcheck="false" autocomplete="off">
+      <button class="namebox-drop" id="namebox-drop" aria-label="Names" tabindex="-1">&#9662;</button>
+    </div>
+    <div class="fx-buttons">
+      <button id="fx-cancel" title="Cancel (Esc)" disabled>&#10005;</button>
+      <button id="fx-enter" title="Enter" disabled>&#10003;</button>
+      <button id="fx-insert" title="Insert Function (Shift+F3)"><i>fx</i></button>
+    </div>
+    <textarea id="formula" class="formula-input" rows="1" spellcheck="false" aria-label="Formula Bar"></textarea>
+    <button class="formula-expand" id="formula-expand" title="Expand Formula Bar (Ctrl+Shift+U)" aria-label="Expand Formula Bar">&#8964;</button>
+  </div>
+
+  <main class="workspace" id="workspace">
+    <div class="grid-wrap" id="grid-wrap">
+      <canvas id="grid" class="grid-canvas" tabindex="0" aria-label="Worksheet grid"></canvas>
+      <div class="objects" id="objects"></div>
+      <div class="grid-overlay" id="grid-overlay"></div>
+      <div class="vscroll" id="vscroll"><div class="thumb" id="vthumb"></div></div>
+      <div class="chart-sheet" id="chart-sheet" hidden></div>
+    </div>
+    <aside class="pane" id="pane" hidden>
+      <div class="pane-head"><h2 id="pane-title"></h2><button class="pane-close" id="pane-close" aria-label="Close pane">&#10005;</button></div>
+      <div class="pane-body" id="pane-body"></div>
+    </aside>
+  </main>
+
+  <div class="tabbar" id="tabbar">
+    <div class="tab-nav">
+      <button id="tab-prev" aria-label="Previous sheet">&#9664;</button>
+      <button id="tab-next" aria-label="Next sheet">&#9654;</button>
+    </div>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Sheets"></div>
+    <button class="tab-add" id="tab-add" title="New sheet (Shift+F11)" aria-label="New sheet">+</button>
+    <div class="hscroll" id="hscroll"><div class="thumb" id="hthumb"></div></div>
+  </div>
+
+  <footer class="statusbar" id="statusbar">
+    <span id="st-mode">Ready</span>
+    <span id="st-rec" class="rec" hidden title="A macro is recording. Click to stop.">&#9679; Recording</span>
+    <span id="st-calc"></span>
+    <span id="st-access" class="st-link"></span>
+    <span class="st-spacer"></span>
+    <span id="st-stats" class="stats"></span>
+    <span class="views">
+      <button id="vw-normal" title="Normal" aria-label="Normal view"></button>
+      <button id="vw-layout" title="Page Layout" aria-label="Page Layout view"></button>
+      <button id="vw-break" title="Page Break Preview" aria-label="Page Break Preview"></button>
+    </span>
+    <span class="zoom">
+      <button id="zoom-out" aria-label="Zoom out">&minus;</button>
+      <input type="range" id="zoom" min="10" max="400" value="100" aria-label="Zoom">
+      <button id="zoom-in" aria-label="Zoom in">+</button>
+      <button id="zoom-val" class="zoom-val" title="Zoom">100%</button>
+    </span>
+  </footer>
+</div>
+
+<div id="backstage" class="backstage" hidden></div>
+<div id="layer" class="layer"></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<div id="gate" class="gate" hidden>
+  <div class="gate-box">
+    <h1>Native Sheet</h1>
+    <p id="gate-msg">Open the address printed by <code>native-sheet</code> in the terminal. It contains the access token for this session.</p>
+  </div>
+</div>
+</body>
+</html>

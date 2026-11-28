@@ -598,6 +598,23 @@ bool ns_pivot_refresh(NsBook *b, NsJson *spec, char *err, size_t errlen)
     NsJson *fnames = nj_arr();
     for (int i = 0; i < p->nnames; i++) nj_push(fnames, nj_str(p->names[i]));
     nj_set(cache, "fields", fnames);
+    /* Which fields hold numbers (the field list puts those in Values). */
+    NsJson *numeric = nj_obj();
+    for (int i = 0; i < p->nnames; i++) {
+        int nums = 0, texts = 0;
+        for (uint32_t r = p->area.r1 + 1; r <= p->area.r2 && r <= p->area.r1 + 50; r++) {
+            NsValue v = ns_sheet_value(p->src, r, p->area.c1 + (uint32_t)i);
+            if (v.t == NV_NUM) nums++;
+            else if (v.t == NV_STR) texts++;
+        }
+        bool date = false;
+        if (p->area.r2 > p->area.r1) {
+            const char *code = ns_numfmt_code(b, ns_style_get(b, ns_cell_style(p->src, p->area.r1 + 1, p->area.c1 + (uint32_t)i))->numfmt);
+            date = code && ns_numfmt_is_date(code);
+        }
+        nj_set(numeric, p->names[i], nj_bool(nums > texts && !date));
+    }
+    nj_set(cache, "numeric", numeric);
     bool ok = true;
     NsJson *rows = nj_get(spec, "rows"), *cols = nj_get(spec, "cols"), *vals = nj_get(spec, "values");
     for (size_t i = 0; ok && rows && i < rows->count && p->nr < 8; i++) ok = setup_field(p, &p->rows[p->nr++], rows->items[i], err, errlen);
@@ -938,6 +955,22 @@ bool ns_pivot_refresh(NsBook *b, NsJson *spec, char *err, size_t errlen)
         OutCell *oc = &o.cells[i];
         if (oc->v.t != NV_BLANK) ns_set_value(b, dst, oc->r, oc->c, oc->v);
         if (oc->style) ns_set_cell_style(dst, oc->r, oc->c, oc->style);
+    }
+    /* Autofit the output columns (wider only), like other programs do on refresh. */
+    if (o.n && nj_get_bool(spec, "autofit", true)) {
+        for (uint32_t cc = pc0; cc <= o.maxc && cc - pc0 < 256; cc++) {
+            size_t longest = 0;
+            for (uint32_t rr = top; rr <= o.maxr; rr++) {
+                char *d = ns_cell_display(b, dst, rr, cc, NULL);
+                size_t n = ns_utf8_count(d, strlen(d));
+                free(d);
+                if (n > longest) longest = n;
+            }
+            float fit_w = (float)NS_MIN(400.0, (double)longest * 7.5 + 14);
+            NsDim *d = ns_col_dim(dst, cc, true);
+            float cur = d && d->size > 0 ? d->size : dst->def_col_w;
+            if (d && fit_w > cur) d->size = fit_w;
+        }
     }
     free(o.cells);
     NsJson *ne = nj_arr();
