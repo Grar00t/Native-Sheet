@@ -154,5 +154,5 @@ accidental edits; it does not keep data secret.
 - Anyone holding the token has the user's file access through `file` and
   `listDir`. Do not share the address with other people; Share > Copy Link
   is meant for windows on the same computer.
-- The Windows code paths have not been compiled or tested in this
-  repository's runs.
+- The Windows build is compiled (Clang, MinGW-w64 target) but not run in
+  this repository's tests.

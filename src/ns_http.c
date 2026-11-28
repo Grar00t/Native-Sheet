@@ -6,6 +6,9 @@
 #define _POSIX_C_SOURCE 200809L
 #else
 #define WIN32_LEAN_AND_MEAN
+/* Winsock's fd_set holds 64 sockets unless told otherwise; the loop needs
+ * NS_HTTP_MAX_CONN connections plus the listener. */
+#define FD_SETSIZE 256
 #endif
 #include "ns_app.h"
 

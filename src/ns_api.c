@@ -1450,35 +1450,44 @@ static bool h_list_dir(Ctx *c)
     const char *path = nj_get_str(c->q, "path", "");
     char buf[4096];
     if (!*path) {
-        const char *home = getenv("HOME");
+        char *home = ns_getenv("HOME");
 #ifdef _WIN32
-        if (!home) home = getenv("USERPROFILE");
+        if (!home) home = ns_getenv("USERPROFILE");
 #endif
-        path = home ? home : ".";
+        snprintf(buf, sizeof buf, "%s", home ? home : ".");
+        free(home);
+    } else {
+        snprintf(buf, sizeof buf, "%s", path);
     }
-    snprintf(buf, sizeof buf, "%s", path);
     NsJson *entries = nj_arr();
 #ifdef _WIN32
     char pat[4200];
     snprintf(pat, sizeof pat, "%s\\*", buf);
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA(pat, &fd);
-    if (h == INVALID_HANDLE_VALUE) return fail(c, 404, "cannot open the folder \"%s\"", buf);
+    wchar_t *wpat = ns_to_wide(pat);
+    WIN32_FIND_DATAW fd;
+    HANDLE h = wpat ? FindFirstFileW(wpat, &fd) : INVALID_HANDLE_VALUE;
+    free(wpat);
+    if (h == INVALID_HANDLE_VALUE) { nj_free(entries); return fail(c, 404, "cannot open the folder \"%s\"", buf); }
     do {
-        const char *nm = fd.cFileName;
-        if (!strcmp(nm, ".") || !strcmp(nm, "..") || nm[0] == '.') continue;
+        char *nm = ns_from_wide(fd.cFileName);
+        if (!nm) continue;
         bool dir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-        if (!dir && !ends_with_ci(nm, ".xlsx") && !ends_with_ci(nm, ".csv") && !ends_with_ci(nm, ".tsv") && !ends_with_ci(nm, ".txt")) continue;
-        NsJson *e = nj_obj();
-        nj_set(e, "name", nj_str(nm));
-        nj_set(e, "dir", nj_bool(dir));
-        nj_push(entries, e);
-    } while (FindNextFileA(h, &fd) && entries->count < 5000);
+        bool hidden = (fd.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) != 0;
+        bool want = !hidden && nm[0] != '.' && (dir || ends_with_ci(nm, ".xlsx") || ends_with_ci(nm, ".csv") || ends_with_ci(nm, ".tsv") || ends_with_ci(nm, ".txt"));
+        if (want) {
+            NsJson *e = nj_obj();
+            nj_set(e, "name", nj_str(nm));
+            nj_set(e, "dir", nj_bool(dir));
+            if (!dir) nj_set(e, "size", nj_num((double)(((uint64_t)fd.nFileSizeHigh << 32) | fd.nFileSizeLow)));
+            nj_push(entries, e);
+        }
+        free(nm);
+    } while (FindNextFileW(h, &fd) && entries->count < 5000);
     FindClose(h);
     nj_set(c->res, "sep", nj_str("\\"));
 #else
     DIR *d = opendir(buf);
-    if (!d) return fail(c, 404, "cannot open the folder \"%s\"", buf);
+    if (!d) { nj_free(entries); return fail(c, 404, "cannot open the folder \"%s\"", buf); }
     struct dirent *de;
     while ((de = readdir(d)) && entries->count < 5000) {
         const char *nm = de->d_name;

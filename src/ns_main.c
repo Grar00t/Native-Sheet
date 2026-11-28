@@ -53,12 +53,12 @@ static void usage(FILE *f)
 
 static void recovery_path(Server *sv)
 {
-    const char *tmp = getenv("TMPDIR");
+    char *tmp = ns_getenv("TMPDIR");
 #ifdef _WIN32
-    if (!tmp) tmp = getenv("TEMP");
+    if (!tmp) tmp = ns_getenv("TEMP");
 #endif
-    if (!tmp) tmp = "/tmp";
-    snprintf(sv->recover_path, sizeof sv->recover_path, "%s/native-sheet-recovered-%lld.xlsx", tmp, (long long)ns_unix_time());
+    snprintf(sv->recover_path, sizeof sv->recover_path, "%s/native-sheet-recovered-%lld.xlsx", tmp ? tmp : "/tmp", (long long)ns_unix_time());
+    free(tmp);
 }
 
 static void write_recovery(Server *sv)
@@ -158,6 +158,20 @@ static int cmd_functions(void)
 
 int main(int argc, char **argv)
 {
+#ifdef _WIN32
+    /* Arguments arrive in the legacy code page; take the UTF-16 command line
+     * instead so file names in any language work, and print UTF-8. */
+    int wargc = 0;
+    wchar_t **wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
+    if (wargv) {
+        char **u = ns_alloc(sizeof(char *) * ((size_t)wargc + 1));
+        for (int i = 0; i < wargc; i++) u[i] = ns_from_wide(wargv[i]);
+        LocalFree(wargv);
+        argc = wargc;
+        argv = u;
+    }
+    SetConsoleOutputCP(CP_UTF8);
+#endif
     ns_random_seed_os();
     if (argc >= 2 && (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h"))) { usage(stdout); return 0; }
     if (argc >= 2 && !strcmp(argv[1], "--version")) { printf("Native Sheet %s\n", NS_VERSION); return 0; }
@@ -204,17 +218,18 @@ int main(int argc, char **argv)
     sv.sv.stop = &g_stop;
     if (user) snprintf(sv.sv.app->user, sizeof sv.sv.app->user, "%s", user);
     else {
-        const char *u = getenv("USER");
+        char *u = ns_getenv("USER");
 #ifdef _WIN32
-        if (!u) u = getenv("USERNAME");
+        if (!u) u = ns_getenv("USERNAME");
 #endif
         if (u && *u) snprintf(sv.sv.app->user, sizeof sv.sv.app->user, "%s", u);
+        free(u);
     }
     if (file) {
         char err[512];
         if (!ns_app_open_file(sv.sv.app, file, err, sizeof err)) {
             /* A path that does not exist yet becomes the save target. */
-            FILE *probe = fopen(file, "rb");
+            FILE *probe = ns_fopen(file, "rb");
             if (probe) { fclose(probe); fprintf(stderr, "error: %s\n", err); ns_app_free(sv.sv.app); return 1; }
             free(sv.sv.app->path);
             sv.sv.app->path = ns_strdup(file);

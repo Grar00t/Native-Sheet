@@ -110,6 +110,18 @@ double ns_unix_time(void);
 void   ns_iso_timestamp(char out[32]); /* UTC, 2026-01-31T12:34:56Z */
 
 /* File helpers. Returns heap buffer (NUL terminated) or NULL. */
+/* File system access with UTF-8 paths on every platform. On Windows the
+ * narrow C library functions use the legacy code page, so these convert to
+ * UTF-16 and call the wide functions; elsewhere they are the C functions. */
+FILE *ns_fopen(const char *path, const char *mode);
+int   ns_remove(const char *path);
+char *ns_getenv(const char *name);            /* UTF-8 copy or NULL; free() it */
+#if defined(_WIN32)
+#include <wchar.h>
+wchar_t *ns_to_wide(const char *utf8);        /* free() the result */
+char    *ns_from_wide(const wchar_t *wide);   /* free() the result */
+#endif
+
 char *ns_read_file(const char *path, size_t *len);
 bool  ns_write_file_atomic(const char *path, const void *data, size_t len);
 bool  ns_write_file_private(const char *path, const void *data, size_t len); /* mode 0600 */

@@ -10,7 +10,15 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(NS_SANITIZE "Build with AddressSanitizer and UBSan (GCC/Clang)" OFF)
-option(NS_WERROR "Treat warnings as errors" ON)
+# Warnings are errors with GCC and Clang, where every change is built. The
+# code has not been through the Visual Studio compiler, whose /W4 warnings
+# differ, so there they are reported without stopping the build.
+if(MSVC)
+    set(NS_WERROR_DEFAULT OFF)
+else()
+    set(NS_WERROR_DEFAULT ON)
+endif()
+option(NS_WERROR "Treat warnings as errors" ${NS_WERROR_DEFAULT})
 
 if(MSVC)
     add_compile_options(/W4 /wd4100 /wd4996 /wd4244 /wd4267 /wd4204)

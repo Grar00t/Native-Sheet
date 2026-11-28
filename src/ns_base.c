@@ -562,9 +562,58 @@ void ns_iso_timestamp(char out[32])
 
 /* ---- files ---- */
 
+#if defined(_WIN32)
+wchar_t *ns_to_wide(const char *s)
+{
+    int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, NULL, 0);
+    if (n <= 0) return NULL;
+    wchar_t *w = ns_alloc(sizeof(wchar_t) * (size_t)n);
+    MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n);
+    return w;
+}
+
+char *ns_from_wide(const wchar_t *w)
+{
+    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
+    if (n <= 0) return NULL;
+    char *s = ns_alloc((size_t)n);
+    WideCharToMultiByte(CP_UTF8, 0, w, -1, s, n, NULL, NULL);
+    return s;
+}
+
+FILE *ns_fopen(const char *path, const char *mode)
+{
+    wchar_t *wp = ns_to_wide(path), *wm = ns_to_wide(mode);
+    FILE *f = wp && wm ? _wfopen(wp, wm) : NULL;
+    free(wp);
+    free(wm);
+    return f;
+}
+
+int ns_remove(const char *path)
+{
+    wchar_t *wp = ns_to_wide(path);
+    int r = wp ? _wremove(wp) : -1;
+    free(wp);
+    return r;
+}
+
+char *ns_getenv(const char *name)
+{
+    wchar_t *wn = ns_to_wide(name);
+    const wchar_t *v = wn ? _wgetenv(wn) : NULL;
+    free(wn);
+    return v ? ns_from_wide(v) : NULL;
+}
+#else
+FILE *ns_fopen(const char *path, const char *mode) { return fopen(path, mode); }
+int ns_remove(const char *path) { return remove(path); }
+char *ns_getenv(const char *name) { return ns_strdup(getenv(name)); }
+#endif
+
 char *ns_read_file(const char *path, size_t *len)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = ns_fopen(path, "rb");
     if (!f) return NULL;
     NsBuf b = {0};
     char tmp[65536];
@@ -595,7 +644,7 @@ static bool write_atomic(const char *path, const void *data, size_t len, bool pr
     nsb_puts(&tmp, ".tmp");
 #if defined(_WIN32)
     (void)private_file; /* the per-user temporary folder is already private */
-    FILE *f = fopen(tmp.data, "wbx");
+    FILE *f = ns_fopen(tmp.data, "wbx");
 #else
     struct stat st;
     bool keep_mode = !private_file && stat(path, &st) == 0 && S_ISREG(st.st_mode);
@@ -604,7 +653,7 @@ static bool write_atomic(const char *path, const void *data, size_t len, bool pr
     if (fd >= 0) {
         if (keep_mode) (void)fchmod(fd, st.st_mode & 07777);
         f = fdopen(fd, "wb");
-        if (!f) { close(fd); remove(tmp.data); }
+        if (!f) { close(fd); ns_remove(tmp.data); }
     }
 #endif
     if (!f) { nsb_free(&tmp); return false; }
@@ -613,12 +662,15 @@ static bool write_atomic(const char *path, const void *data, size_t len, bool pr
     ok = (fclose(f) == 0) && ok;
     if (ok) {
 #if defined(_WIN32)
-        ok = MoveFileExA(tmp.data, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+        wchar_t *wfrom = ns_to_wide(tmp.data), *wto = ns_to_wide(path);
+        ok = wfrom && wto && MoveFileExW(wfrom, wto, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+        free(wfrom);
+        free(wto);
 #else
         ok = rename(tmp.data, path) == 0;
 #endif
     }
-    if (!ok) remove(tmp.data);
+    if (!ok) ns_remove(tmp.data);
     nsb_free(&tmp);
     return ok;
 }

@@ -25,9 +25,33 @@ The user interface in `ui/` is compiled into the executable at build time by
 | `NS_WERROR`     | `ON`    | Treat compiler warnings as errors                  |
 | `NS_SANITIZE`   | `OFF`   | Build with AddressSanitizer and UndefinedBehaviorSanitizer (GCC/Clang) |
 
-The code is written for POSIX systems and Windows (Winsock, `FindFirstFile`,
-`ShellExecute`). It is built and tested on Linux with GCC and Clang; the
-Windows code paths have not been compiled in this repository's test runs.
+The code is written for POSIX systems and Windows (Winsock, `FindFirstFileW`,
+`ShellExecute`). It is built and tested on Linux with GCC and Clang. The
+Windows build compiles without warnings with Clang for the
+`x86_64-windows-gnu` target (MinGW-w64 headers, Universal C Runtime), but it
+has not been compiled with the Visual Studio compiler or run in this
+repository's tests.
+
+### Windows
+
+With Visual Studio 2022 and its "Desktop development with C++" workload
+(which includes CMake), open **Developer PowerShell for VS 2022** in the
+source folder:
+
+```powershell
+cmake -S . -B build
+cmake --build build --config Release
+.\build\Release\native-sheet.exe
+```
+
+With the Visual Studio compiler, warnings are reported but do not stop the
+build (`NS_WERROR` defaults to `OFF` there). File names are handled as UTF-8
+inside the program and passed to Windows as UTF-16, so names in any script
+work for opening, saving and the folder browser.
+
+Under WSL 2, build and run as on Linux with `--no-browser`. WSL forwards the
+port to Windows `localhost`, so the printed address opens in a Windows
+browser (use `localhost` in place of `127.0.0.1` if it does not).
 
 ## Run
 
