@@ -6,7 +6,10 @@ import { api } from './api.js';
 import { MAX_ROWS, MAX_COLS, colName, clamp, rectContains, normRect, parseRange, tableStyleInfo, shade } from './util.js';
 
 const KEY = (r, c) => r * 16384 + c;
-const HEADER_H = 20;
+function gridDimension(token, fallback) {
+  const value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(token));
+  return Number.isFinite(value) ? value : fallback;
+}
 const FONT_FALLBACK = '"Segoe UI", Calibri, Carlito, Arial, sans-serif';
 const BORDER_W = { thin: 1, hair: 1, dotted: 1, dashed: 1, dashDot: 1, dashDotDot: 1, medium: 2, mediumDashed: 2, mediumDashDot: 2, mediumDashDotDot: 2, slantDashDot: 2, thick: 3, double: 3 };
 const BORDER_DASH = { dotted: [1, 2], hair: [1, 1], dashed: [4, 2], mediumDashed: [6, 3], dashDot: [5, 2, 1, 2], mediumDashDot: [6, 2, 2, 2], dashDotDot: [5, 2, 1, 2, 1, 2], mediumDashDotDot: [6, 2, 2, 2, 2, 2], slantDashDot: [7, 2, 3, 2] };
@@ -190,9 +193,9 @@ export class Grid {
     if (!this.showHeadings) return this.outlineW();
     this.ctx.font = `${11 * Math.max(this.zoom, 0.6)}px ${FONT_FALLBACK}`;
     const last = this.top + 60;
-    return Math.ceil(Math.max(30, this.ctx.measureText(String(last + 1)).width + 14)) + this.outlineW();
+    return Math.ceil(Math.max(gridDimension('--ns-row-gutter', 48), this.ctx.measureText(String(last + 1)).width + 16)) + this.outlineW();
   }
-  headerH() { return (this.showHeadings ? Math.round(HEADER_H * Math.max(this.zoom, 0.6)) : 0) + this.outlineH(); }
+  headerH() { return (this.showHeadings ? Math.round(gridDimension('--ns-column-header', 26) * Math.max(this.zoom, 0.6)) : 0) + this.outlineH(); }
 
   // Visible rows: frozen rows then scrollable rows from `top`.
   layout() {
@@ -780,7 +783,7 @@ export class Grid {
 
   drawSelection(rows, cols) {
     const ctx = this.ctx;
-    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#3a3f9e';
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--ns-selection').trim() || '#006d62';
     const pxRect = (rc) => {
       const r1 = rc[0], c1 = rc[1];
       const r2 = Math.min(rc[2], rows[rows.length - 1].r + 1), c2 = Math.min(rc[3], cols[cols.length - 1].c + 1);
@@ -985,6 +988,7 @@ export class Grid {
     const txt = css.getPropertyValue('--header-text').trim() || '#4d5263';
     const accent = css.getPropertyValue('--accent').trim() || '#3a3f9e';
     const line = css.getPropertyValue('--line').trim() || '#d6d6d6';
+    const onAccent = css.getPropertyValue('--ns-on-accent').trim() || '#fff';
     const oh = this.outlineH(), ow = this.outlineW();
     const hh = L.hh, hw = L.hw;
     const selCols = new Set(), selRows = new Set(), fullCols = new Set(), fullRows = new Set();
@@ -1008,7 +1012,7 @@ export class Grid {
       if (!cl.w) continue;
       const sel = selCols.has(cl.c);
       if (sel) { ctx.fillStyle = fullCols.has(cl.c) ? accent : selBg; ctx.fillRect(cl.x, oh, cl.w, hh - oh); }
-      ctx.fillStyle = fullCols.has(cl.c) ? '#fff' : sel ? accent : txt;
+      ctx.fillStyle = fullCols.has(cl.c) ? onAccent : sel ? accent : txt;
       const name = colName(cl.c), tw = ctx.measureText(name).width;
       if (cl.w > tw) ctx.fillText(name, cl.x + (cl.w - tw) / 2, oh + (hh - oh) / 2 + 1);
       ctx.fillStyle = line;
@@ -1023,7 +1027,7 @@ export class Grid {
       const sel = selRows.has(rw.r);
       if (sel) { ctx.fillStyle = fullRows.has(rw.r) ? accent : selBg; ctx.fillRect(ow, rw.y, hw - ow, rw.h); }
       const d = this.rowDims.get(rw.r);
-      ctx.fillStyle = fullRows.has(rw.r) ? '#fff' : sel ? accent : d && d.filtered === 0 && this.filterRect && rw.r > this.filterRect[0] && rw.r <= this.filterRect[2] && this.filterActive() ? '#1F4E9C' : txt;
+      ctx.fillStyle = fullRows.has(rw.r) ? onAccent : sel ? accent : d && d.filtered === 0 && this.filterRect && rw.r > this.filterRect[0] && rw.r <= this.filterRect[2] && this.filterActive() ? '#1F4E9C' : txt;
       const t = String(rw.r + 1), tw = ctx.measureText(t).width;
       if (rw.h > 8) ctx.fillText(t, hw - tw - 5, rw.y + rw.h / 2 + 1);
       ctx.fillStyle = line;

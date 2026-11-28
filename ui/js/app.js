@@ -1343,6 +1343,7 @@ class App {
   setTheme(t, initial) {
     this.theme = t;
     const root = document.documentElement;
+    window.pywebview?.api?.theme?.(t);
     if (t === 'system') root.removeAttribute('data-theme');
     else root.setAttribute('data-theme', t === 'colorful' ? 'light' : t);
     if (!initial) { this.prefs.theme = t; this.savePrefs(); if (this.grid) this.grid.render(); }
@@ -1674,6 +1675,7 @@ class App {
 }
 
 const app = new App();
+window.addEventListener('native-model-sheet', () => app.refreshAll().catch(e => console.error(e)));
 window.addEventListener('DOMContentLoaded', () => {
   app.start().catch((e) => {
     document.getElementById('gate').hidden = false;
