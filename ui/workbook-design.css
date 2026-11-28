@@ -1,0 +1,34 @@
+/* Workbook component mappings. All geometry of worksheet data lives in the grid. */
+:root, :root[data-theme], :root:not([data-theme="light"]):not([data-theme="colorful"]) {
+  --accent:var(--ns-accent); --accent-strong:var(--ns-accent-strong); --accent-soft:var(--ns-selected); --on-accent:var(--ns-on-accent);
+  --bg:var(--ns-canvas); --paper:var(--ns-panel); --surface:var(--ns-surface); --surface-2:var(--ns-panel);
+  --text:var(--ns-ink); --text-2:var(--ns-muted); --line:var(--ns-border); --line-2:var(--ns-divider); --hover:var(--ns-hover); --press:var(--ns-selected);
+  --grid-line:var(--ns-sheet-line); --header-bg:var(--ns-header); --header-sel:var(--ns-header-selected); --header-text:var(--ns-header-text);
+  --sel-fill:var(--ns-selection-fill); --danger:var(--ns-danger); --ledger-red:var(--ns-accent); --titlebar:var(--ns-title); --titlebar-text:var(--ns-on-title);
+  --font:var(--ns-font-ui); --font-display:var(--ns-font-ui);
+}
+.titlebar { min-height:44px; padding-inline:12px; gap:10px; border-bottom:1px solid var(--ns-divider); }
+.titlebar .appmark,.titlebar .appmark .dr { color:var(--ns-on-title); stroke:currentColor; }
+.titlebar .doc-title { font:600 15px/1.15 var(--ns-font-ui); }
+.titlebar .doc-state,.titlebar .autosave { color:var(--ns-title-muted); }
+.titlebar .qat button:hover,.titlebar .title-btn:hover { color:var(--ns-ink); }
+.titlebar .search input { background:var(--ns-field); color:var(--ns-ink); border-color:var(--ns-border); }
+.titlebar .search input::placeholder { color:var(--ns-muted); }
+.titlebar .title-btn { background:transparent; color:var(--ns-on-title); border-color:var(--ns-title-muted); }
+.titlebar .autosave .switch { border-color:var(--ns-title-muted); }.titlebar .autosave .switch::after {background:var(--ns-title-muted)}
+.ribbon-tabs { height:36px; gap:2px; padding-inline:10px; }
+.ribbon-tabs button { font-weight:500; font-size:13px; padding-inline:11px; }
+.ribbon-tabs .ribbon-toggle { flex:none; font-size:var(--ns-type-meta); padding-inline:10px; min-height:28px; margin-block:3px; border:1px solid var(--ns-divider); border-radius:var(--ns-radius-control); }
+.ribbon-tabs .ribbon-toggle[aria-expanded="false"] { background:var(--ns-selected); color:var(--ns-accent); }
+.ribbon:not(.collapsed) { min-height:var(--ns-ribbon-height); padding-inline:var(--ns-space-2); }
+.rgroup { border-inline-end:1px solid var(--ns-divider); }
+.rgroup-label { color:var(--ns-muted); font-size:11px; }
+.rbtn { border-radius:var(--ns-radius-control); min-height:24px; }.rbtn.large svg {width:var(--ns-icon-large);height:var(--ns-icon-large);}
+.formula-bar { align-items:center; padding:5px 9px; gap:6px; background:var(--ns-panel); }
+.namebox-wrap,.formula-input { min-height:28px; border-color:var(--ns-border); border-radius:var(--ns-radius-control); background:var(--ns-field); }
+.grid-wrap,.grid-canvas,.cell-editor { background-color:var(--ns-sheet); }.cell-editor { color:var(--ns-sheet-ink); border-color:var(--ns-selection); }
+.tab { min-height:30px; }.tab.active { color:var(--ns-accent); }.tab.active::after { bottom:1px; border:0; height:3px; background:var(--ns-accent); }
+.statusbar { height:28px; font-size:var(--ns-type-meta); }.pane-head,.dialog-head { background:var(--ns-panel); }
+:focus-visible { outline:var(--ns-focus-width) solid var(--ns-focus); outline-offset:1px; }
+@media(max-width:850px){.ribbon-tabs button{padding-inline:8px}.titlebar .doc-state{overflow:hidden;text-overflow:ellipsis}.ribbon-tabs .ribbon-toggle{position:sticky;inset-inline-end:0;background:var(--ns-surface)}}
+@media(prefers-reduced-motion:reduce){*,*::after,*::before{scroll-behavior:auto!important;animation-duration:0s!important;transition-duration:0s!important}}

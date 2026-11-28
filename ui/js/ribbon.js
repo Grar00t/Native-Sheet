@@ -215,11 +215,11 @@ export class Ribbon {
     this.tabsEl.replaceChildren(el('button', { class: 'file-tab', text: 'File', onclick: () => this.app.backstage.open() }),
       ...tabs.map(([id, label, ctx]) => el('button', {
         role: 'tab', class: ctx ? 'ctx-tab' : '', 'aria-selected': String(id === this.current), text: label,
-        onclick: () => { if (this.collapsed) { this.current = id; this.body.classList.toggle('floating'); } else this.current = id; this.render(); },
+        onclick: () => { this.current = id; if (this.collapsed) this.toggle(); else this.render(); },
         ondblclick: () => this.toggle(),
       })),
       el('span', { class: 'spacer' }),
-      el('button', { class: 'ribbon-toggle', title: this.collapsed ? 'Pin the ribbon (Ctrl+F1)' : 'Collapse the ribbon (Ctrl+F1)', text: this.collapsed ? '▾' : '▴', onclick: () => this.toggle() }));
+      el('button', { class: 'ribbon-toggle', title: this.collapsed ? 'Pin the ribbon (Ctrl+F1)' : 'Collapse the ribbon (Ctrl+F1)', 'aria-controls': 'ribbon', 'aria-expanded': String(!this.collapsed), text: this.collapsed ? 'Show ribbon' : 'Hide ribbon', onclick: () => this.toggle() }));
     this.controls = [];
     const groups = this.groups(this.current);
     this.body.replaceChildren(...groups.map((g) => this.group(g)));
@@ -526,6 +526,12 @@ export class Ribbon {
             { label: 'Calculate Sheet', icon: 'calcnow', key: 'Shift+F9', run: () => a.exec('calc', { action: 'sheet', sheet: sid() }) }] }] },
       ];
       case 'data': return [
+        ...(window.pywebview?.api?.studio ? [{ label: 'Desktop analysis', items: [
+          { type: 'big', label: 'Data sources', icon: 'getdata', run: () => window.pywebview.api.studio('query') },
+          { type: 'col', items: [
+            { label: 'Data model', icon: 'table', run: () => window.pywebview.api.studio('model') },
+            { label: 'Workbook audit', icon: 'traceprec', run: () => window.pywebview.api.studio('audit') },
+            { label: '3D Maps', icon: 'chart', run: () => window.pywebview.api.studio('maps') }] }] }] : []),
         { label: 'Get & Transform Data', items: [
           { type: 'big', label: 'Get Data', icon: 'getdata', menu: [
             { label: 'From Text/CSV...', run: () => D2.getData('csv') }, { label: 'From JSON...', run: () => D2.getData('json') },

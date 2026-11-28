@@ -1,0 +1,134 @@
+/* Generated from design/tokens.json. Edit the tokens before rebuilding. */
+:root {
+  --ns-space-1: 4px;
+  --ns-space-2: 8px;
+  --ns-space-3: 12px;
+  --ns-space-4: 16px;
+  --ns-space-6: 24px;
+  --ns-space-8: 32px;
+  --ns-radius-control: 5px;
+  --ns-radius-panel: 8px;
+  --ns-focus-width: 2px;
+  --ns-type-meta: 12px;
+  --ns-type-body: 14px;
+  --ns-type-title: 20px;
+  --ns-control-height: 32px;
+  --ns-row-gutter: 48px;
+  --ns-column-header: 26px;
+  --ns-ribbon-height: 98px;
+  --ns-icon-small: 16px;
+  --ns-icon-large: 28px;
+  --ns-font-ui: "Segoe UI", Tahoma, system-ui, Arial, sans-serif;
+  --ns-font-code: Consolas, "Liberation Mono", monospace;
+  --ns-duration: 120ms;
+  --ns-ink: #172D30;
+  --ns-muted: #4D6468;
+  --ns-surface: #FFFFFF;
+  --ns-panel: #F3F7F6;
+  --ns-field: #FFFFFF;
+  --ns-canvas: #EAF1F0;
+  --ns-border: #B4C5C5;
+  --ns-divider: #D5E0DE;
+  --ns-accent: #00675D;
+  --ns-accent-strong: #004D46;
+  --ns-on-accent: #FFFFFF;
+  --ns-selected: #D7EEE8;
+  --ns-hover: #E6F3F0;
+  --ns-focus: #005CA0;
+  --ns-danger: #A52C32;
+  --ns-warning: #774200;
+  --ns-success: #156546;
+  --ns-title: #193338;
+  --ns-on-title: #F2FCFA;
+  --ns-title-muted: #BAD3D0;
+  --ns-sheet: #FFFFFF;
+  --ns-sheet-ink: #182A2C;
+  --ns-sheet-line: #D3DEDF;
+  --ns-selection: #006D62;
+  --ns-selection-fill: #00736318;
+  --ns-header: #EAF1F0;
+  --ns-header-selected: #C9E6DE;
+  --ns-header-text: #304E50;
+  --ns-chart-1: #006D62;
+  --ns-chart-2: #286A9C;
+  --ns-chart-3: #A65421;
+  --ns-chart-4: #705D91;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --ns-ink: #E2EFEF;
+  --ns-muted: #ABBDC0;
+  --ns-surface: #152326;
+  --ns-panel: #1B2C2F;
+  --ns-field: #122023;
+  --ns-canvas: #101D20;
+  --ns-border: #52696B;
+  --ns-divider: #354B4D;
+  --ns-accent: #65D9BF;
+  --ns-accent-strong: #98F0DB;
+  --ns-on-accent: #072820;
+  --ns-selected: #20463F;
+  --ns-hover: #233C3C;
+  --ns-focus: #8FCCFF;
+  --ns-danger: #FFA8AF;
+  --ns-warning: #FFD08D;
+  --ns-success: #79DDB4;
+  --ns-title: #122326;
+  --ns-on-title: #EDFAF7;
+  --ns-title-muted: #B9CCC9;
+  --ns-sheet: #FFFFFF;
+  --ns-sheet-ink: #182A2C;
+  --ns-sheet-line: #D3DEDF;
+  --ns-selection: #006D62;
+  --ns-selection-fill: #00736318;
+  --ns-header: #213438;
+  --ns-header-selected: #285045;
+  --ns-header-text: #D2E3E1;
+  --ns-chart-1: #65D9BF;
+  --ns-chart-2: #89C8F5;
+  --ns-chart-3: #FFB486;
+  --ns-chart-4: #CAACEF;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+:root:not([data-theme="light"]):not([data-theme="colorful"]) {
+  --ns-ink: #E2EFEF;
+  --ns-muted: #ABBDC0;
+  --ns-surface: #152326;
+  --ns-panel: #1B2C2F;
+  --ns-field: #122023;
+  --ns-canvas: #101D20;
+  --ns-border: #52696B;
+  --ns-divider: #354B4D;
+  --ns-accent: #65D9BF;
+  --ns-accent-strong: #98F0DB;
+  --ns-on-accent: #072820;
+  --ns-selected: #20463F;
+  --ns-hover: #233C3C;
+  --ns-focus: #8FCCFF;
+  --ns-danger: #FFA8AF;
+  --ns-warning: #FFD08D;
+  --ns-success: #79DDB4;
+  --ns-title: #122326;
+  --ns-on-title: #EDFAF7;
+  --ns-title-muted: #B9CCC9;
+  --ns-sheet: #FFFFFF;
+  --ns-sheet-ink: #182A2C;
+  --ns-sheet-line: #D3DEDF;
+  --ns-selection: #006D62;
+  --ns-selection-fill: #00736318;
+  --ns-header: #213438;
+  --ns-header-selected: #285045;
+  --ns-header-text: #D2E3E1;
+  --ns-chart-1: #65D9BF;
+  --ns-chart-2: #89C8F5;
+  --ns-chart-3: #FFB486;
+  --ns-chart-4: #CAACEF;
+  color-scheme: dark;
+}
+}
+@media (forced-colors: active) {
+:root, :root[data-theme] {
+  --ns-ink: CanvasText; --ns-muted: CanvasText; --ns-surface: Canvas; --ns-field: Canvas; --ns-panel: Canvas; --ns-border: ButtonBorder; --ns-accent: LinkText; --ns-focus: Highlight; --ns-on-accent: HighlightText; --ns-selected: Canvas; --ns-danger: LinkText;
+}
+}
