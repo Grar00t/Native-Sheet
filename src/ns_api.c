@@ -1101,7 +1101,11 @@ static void chart_from_area(NsBook *b, NsArea a, const char *by, NsJson *out, bo
             nj_push(vals, v.t == NV_NUM ? nj_num(v.n) : nj_null());
         }
         nj_set(se, "values", vals);
-        nj_push(series, se);
+        /* Columns without any numbers (labels) are not series. */
+        bool any = false;
+        for (size_t q = 0; q < vals->count && !any; q++) if (vals->items[q]->type == NJ_NUM) any = true;
+        if (any) nj_push(series, se);
+        else nj_free(se);
     }
     free(skip);
     nj_set(out, "categories", cats);
@@ -1162,6 +1166,27 @@ static bool h_chart_data(Ctx *c)
         return fail(c, 400, "the chart data range is not valid");
     }
     chart_from_area(c->b, a, by, c->res, totals);
+    /* The raw cells too, for hierarchical and statistical chart types. */
+    NsSheet *ds = ns_book_sheet_by_id(c->b, a.sheet_id);
+    NsRect rr = clip_used(ds, (NsRect){a.r1, a.c1, a.r2, a.c2});
+    if ((uint64_t)(rr.r2 - rr.r1 + 1) * (rr.c2 - rr.c1 + 1) <= 20000) {
+        NsJson *m = nj_arr();
+        for (uint32_t row = rr.r1; row <= rr.r2; row++) {
+            NsJson *line = nj_arr();
+            for (uint32_t col = rr.c1; col <= rr.c2; col++) {
+                NsValue v = ns_sheet_value(ds, row, col);
+                if (v.t == NV_NUM) nj_push(line, nj_num(v.n));
+                else if (v.t == NV_BLANK) nj_push(line, nj_null());
+                else {
+                    char *d = ns_cell_display(c->b, ds, row, col, NULL);
+                    nj_push(line, nj_str(d));
+                    free(d);
+                }
+            }
+            nj_push(m, line);
+        }
+        nj_set(c->res, "matrix", m);
+    }
     return true;
 }
 
@@ -1529,9 +1554,240 @@ static bool h_poll(Ctx *c)
     return true;
 }
 
+/* Workbook-level metadata (pivots, queries, scripts, scenarios, theme),
+ * without password hashes. */
+static bool h_book_meta(Ctx *c)
+{
+    NsJson *m = nj_obj();
+    for (size_t i = 0; i < c->b->meta->count; i++) {
+        if (!strcmp(c->b->meta->keys[i], "protection")) nj_set(m, "protection", sanitize_protection(c->b->meta->items[i]));
+        else nj_set(m, c->b->meta->keys[i], nj_clone(c->b->meta->items[i]));
+    }
+    nj_set(c->res, "meta", m);
+    return true;
+}
+
+/* Evaluates formula text at a cell without storing it (F9 while editing). */
+static bool h_evaluate(Ctx *c)
+{
+    NsSheet *s = req_sheet(c);
+    uint32_t r, col;
+    if (!s || !req_cell(c, &r, &col)) return false;
+    const char *f = nj_get_str(c->q, "formula", "");
+    NsArena a = {0};
+    bool ok;
+    NsValue v = ns_eval_text(c->b, s, r, col, f, &a, &ok);
+    if (!ok) { ns_arena_free(&a); return fail(c, 400, "the formula cannot be evaluated"); }
+    NsBuf out = {0};
+    if (v.t == NV_ARR) {
+        /* Array constant syntax: {1,2;3,4} */
+        nsb_putc(&out, '{');
+        for (uint32_t i = 0; i < v.a->rows && i < 100; i++) {
+            if (i) nsb_putc(&out, ';');
+            for (uint32_t k = 0; k < v.a->cols && k < 100; k++) {
+                if (k) nsb_putc(&out, ',');
+                NsValue x = NS_AT(v.a, i, k);
+                if (x.t == NV_STR) { nsb_putc(&out, '"'); for (uint32_t q = 0; q < x.s->len; q++) { if (x.s->s[q] == '"') nsb_putc(&out, '"'); nsb_putc(&out, x.s->s[q]); } nsb_putc(&out, '"'); }
+                else { char *d = ns_value_display(c->b, x, 0, NULL); nsb_puts(&out, d); free(d); }
+            }
+        }
+        nsb_putc(&out, '}');
+    } else if (v.t == NV_STR) {
+        nsb_putc(&out, '"');
+        for (uint32_t q = 0; q < v.s->len; q++) { if (v.s->s[q] == '"') nsb_putc(&out, '"'); nsb_putc(&out, v.s->s[q]); }
+        nsb_putc(&out, '"');
+    } else {
+        char *d = v.t == NV_NUM ? NULL : ns_value_display(c->b, v, 0, NULL);
+        if (d) { nsb_puts(&out, d); free(d); }
+        else { char g[40]; ns_format_general(v.n, 15, g, sizeof g); nsb_puts(&out, g); }
+    }
+    nj_set(c->res, "text", nj_str(nsb_cstr(&out)));
+    nsb_free(&out);
+    ns_arena_free(&a);
+    return true;
+}
+
+/* Number format preview for the Format Cells dialog. */
+static bool h_format_value(Ctx *c)
+{
+    const char *code = nj_get_str(c->q, "fmt", "General");
+    NsJson *v = nj_get(c->q, "value");
+    NsArena a = {0};
+    NsValue val = !v ? nv_num(1234.5) : v->type == NJ_NUM ? nv_num(v->n) : v->type == NJ_BOOL ? nv_bool(v->b) : nv_cstr(&a, nj_as_str(v, ""));
+    NsBuf out = {0};
+    uint32_t color = NS_NOCOLOR;
+    ns_numfmt_render(code, val, &out, &color);
+    nj_set(c->res, "text", nj_str(nsb_cstr(&out)));
+    if (color != NS_NOCOLOR) {
+        char hex[8];
+        snprintf(hex, sizeof hex, "#%06X", color & 0xFFFFFF);
+        nj_set(c->res, "color", nj_str(hex));
+    }
+    nsb_free(&out);
+    ns_arena_free(&a);
+    return true;
+}
+
+/* Ctrl+Arrow: the edge of the current data block, or the next block. */
+static bool h_edge(Ctx *c)
+{
+    NsSheet *s = req_sheet(c);
+    uint32_t r, col;
+    if (!s || !req_cell(c, &r, &col)) return false;
+    int dr = (int)nj_get_int(c->q, "dr", 0), dc = (int)nj_get_int(c->q, "dc", 0);
+    int64_t mr, mc;
+    ns_sheet_used(s, &mr, &mc);
+    int64_t maxr = NS_MAX_ROWS - 1, maxc = NS_MAX_COLS - 1;
+    int64_t y = r, x = col;
+#define FILLED(yy, xx) (ns_sheet_value(s, (uint32_t)(yy), (uint32_t)(xx)).t != NV_BLANK)
+#define VIS(yy, xx) (ns_row_visible(s, (uint32_t)(yy)) && ns_col_visible(s, (uint32_t)(xx)))
+    bool here = FILLED(y, x);
+    int64_t ny = y + dr, nx = x + dc;
+    bool next_in = ny >= 0 && nx >= 0 && ny <= maxr && nx <= maxc;
+    bool next = next_in && FILLED(ny, nx);
+    if (here && next) {
+        /* Run to the last filled cell of this block. */
+        while (true) {
+            int64_t ty = y + dr, tx = x + dc;
+            if (ty < 0 || tx < 0 || ty > maxr || tx > maxc || !FILLED(ty, tx)) break;
+            y = ty;
+            x = tx;
+        }
+    } else {
+        /* Skip blanks to the next filled cell, or to the sheet edge. */
+        int64_t limit_y = dr > 0 ? NS_MIN(maxr, mr + 1) : 0, limit_x = dc > 0 ? NS_MIN(maxc, mc + 1) : 0;
+        bool found = false;
+        while (true) {
+            int64_t ty = y + dr, tx = x + dc;
+            if (ty < 0 || tx < 0 || ty > maxr || tx > maxc) break;
+            y = ty;
+            x = tx;
+            if (FILLED(y, x) && VIS(y, x)) { found = true; break; }
+            if ((dr > 0 && y > limit_y) || (dc > 0 && x > limit_x)) break;
+        }
+        if (!found) { y = dr > 0 ? maxr : dr < 0 ? 0 : y; x = dc > 0 ? maxc : dc < 0 ? 0 : x; }
+    }
+#undef FILLED
+#undef VIS
+    nj_set(c->res, "r", nj_num((double)y));
+    nj_set(c->res, "c", nj_num((double)x));
+    return true;
+}
+
+/* Text samples for AutoFit: the longest display strings per column/row. */
+static bool h_measure(Ctx *c)
+{
+    NsSheet *s = req_sheet(c);
+    if (!s) return false;
+    bool rows = !strcmp(nj_get_str(c->q, "axis", "cols"), "rows");
+    uint32_t a = (uint32_t)nj_get_int(c->q, "a", 0), z = (uint32_t)nj_get_int(c->q, "z", (long long)a);
+    if (z < a) { uint32_t t = a; a = z; z = t; }
+    if (z - a > 500) z = a + 500;
+    NsJson *out = nj_arr();
+    int64_t mr, mc;
+    ns_sheet_used(s, &mr, &mc);
+    for (uint32_t i = a; i <= z; i++) {
+        NsJson *items = nj_arr();
+        /* Keep the 3 longest texts (by bytes; the client measures them). */
+        char *best[3] = {0};
+        uint32_t bst[3] = {0}, bidx[3] = {0};
+        size_t blen[3] = {0};
+        uint32_t n = rows ? (uint32_t)NS_MAX(0, mc + 1) : (uint32_t)NS_MAX(0, mr + 1);
+        for (uint32_t k = 0; k < n && k < 200000; k++) {
+            uint32_t r = rows ? i : k, col = rows ? k : i;
+            NsCell *cell = ns_cell_get(s, r, col);
+            if (!cell || !ns_cell_has_content(cell)) continue;
+            if (ns_merge_find(s, r, col)) continue;
+            char *d = ns_cell_display(c->b, s, r, col, NULL);
+            size_t l = strlen(d);
+            int slot = -1;
+            for (int q = 0; q < 3; q++) if (!best[q] || l > blen[q]) { slot = q; break; }
+            if (slot < 0) { free(d); continue; }
+            free(best[2]);
+            for (int q = 2; q > slot; q--) { best[q] = best[q - 1]; bst[q] = bst[q - 1]; blen[q] = blen[q - 1]; bidx[q] = bidx[q - 1]; }
+            best[slot] = d;
+            bst[slot] = cell->style;
+            blen[slot] = l;
+            bidx[slot] = k;
+        }
+        for (int q = 0; q < 3; q++) {
+            if (!best[q]) continue;
+            NsJson *e = nj_arr();
+            nj_push(e, nj_str(best[q]));
+            nj_push(e, nj_num(bst[q]));
+            nj_push(e, nj_num(bidx[q]));
+            nj_push(items, e);
+            free(best[q]);
+        }
+        nj_push(out, items);
+    }
+    nj_set(c->res, "items", out);
+    NsJson *styles = nj_obj();
+    for (size_t i = 0; i < out->count; i++)
+        for (size_t k = 0; k < out->items[i]->count; k++) put_style(styles, c->b, (uint32_t)nj_as_num(out->items[i]->items[k]->items[1], 0));
+    nj_set(c->res, "styles", styles);
+    return true;
+}
+
+/* Display text of a range for the system clipboard (tab separated). */
+static bool h_copy_text(Ctx *c)
+{
+    NsSheet *s = req_sheet(c);
+    NsRect r;
+    if (!s || !req_rect(c, "rect", &r)) return false;
+    if (full_rows(r) || full_cols(r)) r = clip_used(s, r);
+    if ((uint64_t)(r.r2 - r.r1 + 1) * (r.c2 - r.c1 + 1) > 2000000) return fail(c, 400, "the selection is too large to copy as text");
+    NsBuf t = {0}, h = {0};
+    nsb_puts(&h, "<table>");
+    for (uint32_t row = r.r1; row <= r.r2; row++) {
+        if (!ns_row_visible(s, row) && nj_get_bool(c->q, "visibleOnly", false)) continue;
+        nsb_puts(&h, "<tr>");
+        for (uint32_t col = r.c1; col <= r.c2; col++) {
+            char *d = ns_cell_display(c->b, s, row, col, NULL);
+            bool quote = strpbrk(d, "\t\n\"") != NULL;
+            if (col > r.c1) nsb_putc(&t, '\t');
+            if (quote) {
+                nsb_putc(&t, '"');
+                for (char *p = d; *p; p++) { if (*p == '"') nsb_putc(&t, '"'); nsb_putc(&t, *p); }
+                nsb_putc(&t, '"');
+            } else nsb_puts(&t, d);
+            nsb_puts(&h, "<td>");
+            ns_xml_escape(&h, d, strlen(d), false);
+            nsb_puts(&h, "</td>");
+            free(d);
+        }
+        nsb_puts(&t, "\r\n");
+        nsb_puts(&h, "</tr>");
+    }
+    nsb_puts(&h, "</table>");
+    nj_set(c->res, "text", nj_str(nsb_cstr(&t)));
+    nj_set(c->res, "html", nj_str(nsb_cstr(&h)));
+    nsb_free(&t);
+    nsb_free(&h);
+    return true;
+}
+
 /* ===================================================================== */
 /* Cell editing                                                           */
 /* ===================================================================== */
+
+/* A number or date typed into a column of default width widens the column
+ * so it does not display as ####, as other spreadsheet programs do. */
+static void widen_for_number(Ctx *c, NsSheet *s, uint32_t r, uint32_t col)
+{
+    NsCell *cell = ns_cell_get(s, r, col);
+    if (!cell || cell->f || cell->v.t != NV_NUM) return;
+    NsDim *d = ns_col_dim(s, col, false);
+    if (d && d->size > 0) return; /* the width was set explicitly */
+    char *disp = ns_cell_display(c->b, s, r, col, NULL);
+    float size = ns_style_get(c->b, cell->style)->size;
+    float need = (float)ns_utf8_count(disp, strlen(disp)) * 7.0f * (size > 0 ? size / 11.0f : 1.0f) + 10;
+    free(disp);
+    if (need > s->def_col_w) {
+        NsDim *nd = ns_col_dim(s, col, true);
+        if (nd) nd->size = NS_MIN(need, 255.0f * 7 + 5);
+    }
+}
 
 static bool apply_input(Ctx *c, NsSheet *s, uint32_t r, uint32_t col, const char *text, bool force, bool array_formula, NsRect array_rect)
 {
@@ -1582,6 +1838,7 @@ static bool apply_input(Ctx *c, NsSheet *s, uint32_t r, uint32_t col, const char
     if (m) { r = m->r1; col = m->c1; }
     char err[200];
     if (!ns_set_input(b, s, r, col, text, len, true, err, sizeof err)) return fail(c, 400, "%s", err);
+    widen_for_number(c, s, r, col);
     return true;
 }
 
@@ -1656,6 +1913,8 @@ static bool h_set_range(Ctx *c)
                 NsArena a = {0};
                 ns_set_value(c->b, s, rr, cc, nv_cstr(&a, t));
                 ns_arena_free(&a);
+            } else if (i < 1000) {
+                widen_for_number(c, s, rr, cc);
             }
         }
     }
@@ -1724,6 +1983,22 @@ static bool h_clear(Ctx *c)
     free(ref);
     free(rs);
     c->b->version++;
+    return true;
+}
+
+static bool h_replace(Ctx *c)
+{
+    NsSheet *s = req_sheet(c);
+    if (!s) return false;
+    NsFind f = {nj_get_str(c->q, "query", ""), nj_get_bool(c->q, "matchCase", false), nj_get_bool(c->q, "entire", false), true, false,
+                !strcmp(nj_get_str(c->q, "within", "sheet"), "workbook")};
+    if (!*f.query) return fail(c, 400, "enter what to find");
+    for (size_t i = 0; i < c->b->nsheets; i++)
+        if ((f.scope == 1 || c->b->sheets[i] == s) && sheet_protected(c->b->sheets[i])) return fail(c, 403, "a protected sheet cannot be changed");
+    size_t n = ns_replace_all(c->b, s, &f, nj_get_str(c->q, "replacement", ""));
+    nj_set(c->res, "replaced", nj_num((double)n));
+    if (!n) c->no_undo = true;
+    snprintf(c->label, sizeof c->label, "Replace All");
     return true;
 }
 
@@ -4431,6 +4706,12 @@ static const Command kCommands[] = {
     {"printLayout", h_print_layout, SC_NONE, NULL, NULL},
     {"listDir", h_list_dir, SC_NONE, NULL, NULL},
     {"poll", h_poll, SC_NONE, NULL, NULL},
+    {"edge", h_edge, SC_NONE, NULL, NULL},
+    {"bookMeta", h_book_meta, SC_NONE, NULL, NULL},
+    {"evaluate", h_evaluate, SC_NONE, NULL, NULL},
+    {"formatValue", h_format_value, SC_NONE, NULL, NULL},
+    {"measure", h_measure, SC_NONE, NULL, NULL},
+    {"copyText", h_copy_text, SC_NONE, NULL, NULL},
     /* cell edits */
     {"set", h_set, SC_RECT, "Typing", NULL},
     {"setRange", h_set_range, SC_RECT, "Paste", NULL},
@@ -4445,6 +4726,7 @@ static const Command kCommands[] = {
     {"series", h_series, SC_RECT, "Series", NULL},
     {"flashFill", h_flash_fill, SC_SHEET, "Flash Fill", NULL},
     {"autoSum", h_autosum, SC_SHEET, "AutoSum", NULL},
+    {"replace", h_replace, SC_BOOK, "Replace", NULL},
     /* data */
     {"sort", h_sort, SC_SHEET, "Sort", NULL},
     {"filter", h_filter, SC_SHEET, "Filter", NULL},
@@ -4574,11 +4856,13 @@ static bool dispatch(Ctx *c, const char *name, bool top_level)
         return false;
     }
     ns_recalc(b, false);
-    if (c->no_undo || (b->version == v0 && strcmp(name, "script"))) {
+    if (c->no_undo) {
         ns_snapshot_free(snap);
         if (b->version != v0) { app->dirty = true; app->last_change = now_s(); }
         return true;
     }
+    /* Metadata-only changes (rules, filters, comments...) count as edits too. */
+    if (b->version == v0) b->version++;
     if (snap) {
         NsUndo *u = ns_alloc(sizeof *u);
         snprintf(u->label, sizeof u->label, "%s", c->label[0] ? c->label : cmd->label);
