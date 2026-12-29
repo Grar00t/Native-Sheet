@@ -49,6 +49,12 @@ set(NS_CORE_SOURCES
     src/fn_logic.c
     src/fn_fin.c
     src/fn_eng.c
+    src/ns_deflate.c
+    src/ns_zip.c
+    src/ns_xml.c
+    src/ns_csv.c
+    src/ns_xlsx_read.c
+    src/ns_xlsx_write.c
 )
 
 add_library(nscore STATIC ${NS_CORE_SOURCES})
@@ -67,3 +73,7 @@ add_test(NAME formulas COMMAND test_formulas ${NS_FORMULA_TESTS})
 add_executable(test_engine tests/test_engine.c)
 target_link_libraries(test_engine PRIVATE nscore)
 add_test(NAME engine COMMAND test_engine)
+
+add_executable(test_io tests/test_io.c)
+target_link_libraries(test_io PRIVATE nscore)
+add_test(NAME io COMMAND test_io)

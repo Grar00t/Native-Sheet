@@ -893,7 +893,21 @@ typedef struct {
     const NsBook  *book;
     const NsSheet *home;
     int64_t        dr, dc;
+    bool           file;       /* file-format spelling (prefixes) */
+    uint32_t       row, col;   /* home cell, for unqualified structured refs */
+    const char    *params[128];
+    uint32_t       plens[128];
+    int            nparams;
 } Ser;
+
+static bool is_param(const Ser *s, const char *name, uint32_t len)
+{
+    for (int i = 0; i < s->nparams; i++)
+        if (s->plens[i] == len && ns_strcasecmp_n(s->params[i], len, name, len) == 0) return true;
+    return false;
+}
+
+static const char *table_at(const NsBook *b, const NsSheet *home, uint32_t row, uint32_t col);
 
 static bool shift(int64_t v, int64_t d, bool abs, uint32_t max, uint32_t *out)
 {
@@ -990,12 +1004,14 @@ static void put_bracket(NsBuf *out, const char *name)
     nsb_putc(out, ']');
 }
 
-static void ser_struct(NsBuf *out, const NsNode *n)
+static void ser_struct(const Ser *s, NsBuf *out, const NsNode *n)
 {
-    if (n->u.st.table) nsb_puts(out, n->u.st.table);
+    const char *table = n->u.st.table;
+    if (!table && s->file) table = table_at(s->book, s->home, s->row, s->col);
+    if (table) nsb_puts(out, table);
     uint8_t spec = n->u.st.spec;
     const char *c1 = n->u.st.col1, *c2 = n->u.st.col2;
-    if (spec == NS_ST_THISROW && c1 && !c2) {
+    if (spec == NS_ST_THISROW && c1 && !c2 && !s->file) {
         nsb_puts(out, "[@");
         bool plain = true;
         for (const char *c = c1; *c; c++) if (!(isalnum((unsigned char)*c) || *c == '_' || (unsigned char)*c >= 0x80)) plain = false;
@@ -1048,11 +1064,30 @@ static void ser(const Ser *s, NsBuf *out, const NsNode *n)
     case NN_BOOL: nsb_puts(out, n->u.b ? "TRUE" : "FALSE"); break;
     case NN_ERR: nsb_puts(out, ns_err_name((NsErr)n->u.err)); break;
     case NN_REF: ser_ref(s, out, n); break;
-    case NN_NAME: nsb_put(out, n->u.str.s, n->u.str.len); break;
-    case NN_FUNC:
-        nsb_puts(out, n->u.fn->name);
-        ser_args(s, out, n->args, n->n);
+    case NN_NAME:
+        if (s->file && is_param(s, n->u.str.s, n->u.str.len)) nsb_puts(out, "_xlpm.");
+        nsb_put(out, n->u.str.s, n->u.str.len);
         break;
+    case NN_FUNC: {
+        if (s->file && (n->u.fn->flags & FN_XLFN)) nsb_puts(out, "_xlfn.");
+        if (s->file && (n->u.fn->flags & FN_XLWS)) nsb_puts(out, "_xlws.");
+        nsb_puts(out, n->u.fn->name);
+        bool binds = s->file && (!strcmp(n->u.fn->name, "LET") || !strcmp(n->u.fn->name, "LAMBDA"));
+        if (!binds) { ser_args(s, out, n->args, n->n); break; }
+        /* LET binds every other argument; LAMBDA binds all but the last. */
+        Ser inner = *s;
+        bool let = !strcmp(n->u.fn->name, "LET");
+        for (uint32_t i = 0; i + 1 < n->n; i += let ? 2 : 1) {
+            NsNode *p = n->args[i];
+            const char *nm = NULL;
+            uint32_t ln = 0;
+            if (p->kind == NN_NAME) { nm = p->u.str.s; ln = p->u.str.len; }
+            else if (p->kind == NN_STRUCT && !p->u.st.table && p->u.st.col1) { nm = p->u.st.col1; ln = (uint32_t)strlen(nm); }
+            if (nm && inner.nparams < 128) { inner.params[inner.nparams] = nm; inner.plens[inner.nparams++] = ln; }
+        }
+        ser_args(&inner, out, n->args, n->n);
+        break;
+    }
     case NN_CALL: {
         NsNode *callee = n->args[n->n];
         if (callee->kind == NN_NAME) {
@@ -1067,6 +1102,12 @@ static void ser(const Ser *s, NsBuf *out, const NsNode *n)
         break;
     }
     case NN_UNARY:
+        if (s->file && n->op == '@') {
+            nsb_puts(out, "_xlfn.SINGLE(");
+            ser(s, out, n->args[0]);
+            nsb_putc(out, ')');
+            break;
+        }
         nsb_puts(out, op_text(n->op));
         ser(s, out, n->args[0]);
         break;
@@ -1093,8 +1134,14 @@ static void ser(const Ser *s, NsBuf *out, const NsNode *n)
         nsb_putc(out, '}');
         break;
     case NN_MISSING: break;
-    case NN_STRUCT: ser_struct(out, n); break;
+    case NN_STRUCT: ser_struct(s, out, n); break;
     case NN_SPILL:
+        if (s->file) {
+            nsb_puts(out, "_xlfn.ANCHORARRAY(");
+            ser(s, out, n->args[0]);
+            nsb_putc(out, ')');
+            break;
+        }
         ser(s, out, n->args[0]);
         nsb_putc(out, '#');
         break;
@@ -1103,10 +1150,43 @@ static void ser(const Ser *s, NsBuf *out, const NsNode *n)
 
 char *ns_formula_to_text(const NsBook *b, const NsSheet *home, const NsNode *node, int64_t dr, int64_t dc)
 {
-    Ser s = {b, home, dr, dc};
+    Ser s;
+    memset(&s, 0, sizeof s);
+    s.book = b;
+    s.home = home;
+    s.dr = dr;
+    s.dc = dc;
     NsBuf out = {0};
     ser(&s, &out, node);
     return nsb_detach(&out);
+}
+
+char *ns_formula_to_file_text_at(const NsBook *b, const NsSheet *home, uint32_t row, uint32_t col, const NsNode *node);
+char *ns_formula_to_file_text_at(const NsBook *b, const NsSheet *home, uint32_t row, uint32_t col, const NsNode *node)
+{
+    Ser s;
+    memset(&s, 0, sizeof s);
+    s.book = b;
+    s.home = home;
+    s.file = true;
+    s.row = row;
+    s.col = col;
+    NsBuf out = {0};
+    ser(&s, &out, node);
+    return nsb_detach(&out);
+}
+
+static const char *table_at(const NsBook *b, const NsSheet *home, uint32_t row, uint32_t col)
+{
+    NsJson *tables = nj_get(home->meta, "tables");
+    for (size_t i = 0; tables && i < tables->count; i++) {
+        const char *ref = nj_get_str(tables->items[i], "ref", "");
+        NsArea a;
+        if (ns_parse_area((NsBook *)b, (NsSheet *)home, ref, strlen(ref), &a) && row >= a.r1 && row <= a.r2 && col >= a.c1 &&
+            col <= a.c2)
+            return nj_get_str(tables->items[i], "name", NULL);
+    }
+    return NULL;
 }
 
 char *ns_formula_shift_text(NsBook *b, NsSheet *home, uint32_t row, uint32_t col, const char *text, int64_t dr, int64_t dc)
