@@ -55,12 +55,34 @@ set(NS_CORE_SOURCES
     src/ns_csv.c
     src/ns_xlsx_read.c
     src/ns_xlsx_write.c
+    src/ns_crypto.c
+    src/ns_features.c
+    src/ns_pivot.c
+    src/ns_analysis.c
+    src/ns_query.c
+    src/ns_api.c
 )
 
 add_library(nscore STATIC ${NS_CORE_SOURCES})
 target_include_directories(nscore PUBLIC src)
 if(NOT WIN32)
     target_link_libraries(nscore PUBLIC m)
+endif()
+
+# The browser UI is compiled into the executable.
+file(GLOB_RECURSE NS_UI_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/ui/*)
+set(NS_ASSETS_C ${CMAKE_CURRENT_BINARY_DIR}/ns_assets.c)
+add_custom_command(
+    OUTPUT ${NS_ASSETS_C}
+    COMMAND ${CMAKE_COMMAND} -DUI_DIR=${CMAKE_CURRENT_SOURCE_DIR}/ui -DOUT=${NS_ASSETS_C} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_assets.cmake
+    DEPENDS ${NS_UI_FILES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_assets.cmake
+    COMMENT "Embedding user interface"
+    VERBATIM)
+
+add_executable(native-sheet src/ns_main.c src/ns_http.c ${NS_ASSETS_C})
+target_link_libraries(native-sheet PRIVATE nscore)
+if(WIN32)
+    target_link_libraries(native-sheet PRIVATE ws2_32 shell32)
 endif()
 
 enable_testing()
@@ -77,3 +99,7 @@ add_test(NAME engine COMMAND test_engine)
 add_executable(test_io tests/test_io.c)
 target_link_libraries(test_io PRIVATE nscore)
 add_test(NAME io COMMAND test_io)
+
+add_executable(test_app tests/test_app.c)
+target_link_libraries(test_app PRIVATE nscore)
+add_test(NAME app COMMAND test_app)

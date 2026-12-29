@@ -496,6 +496,8 @@ void  ns_adjust_json(NsBook *b, NsSheet *home, NsJson *j, const NsAdjust *adj);
 
 /* Parses "A1", "A1:B2", "Sheet1!A1:B2", "A:A", "1:3" into an area. */
 bool  ns_parse_area(NsBook *b, NsSheet *home, const char *text, size_t len, NsArea *out);
+/* Area of a structured reference node (NN_STRUCT) evaluated at (row, col). */
+bool  ns_table_area(NsBook *b, NsSheet *home, uint32_t row, uint32_t col, const NsNode *st, NsArea *out);
 /* Formats an area; with_sheet adds the (quoted if needed) sheet name. */
 char *ns_area_to_text(const NsBook *b, const NsArea *a, bool with_sheet, bool absolute);
 void  ns_quote_sheet_name(NsBuf *out, const char *name);
