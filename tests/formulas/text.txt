@@ -1,0 +1,123 @@
+# Text functions and TEXT() number formatting.
+=LEFT("Sale Price",4) => "Sale"
+=LEFT("Sweden") => "S"
+=RIGHT("Sale Price",5) => "Price"
+=RIGHT("Stock Number") => "r"
+=MID("Fluid Flow",1,5) => "Fluid"
+=MID("Fluid Flow",7,20) => "Flow"
+=MID("Fluid Flow",20,5) => ""
+=MID("abc",0,1) => #VALUE!
+=LEN("Phoenix, AZ") => 11
+=LEN("") => 0
+=LEN("héllo") => 5
+=UPPER("total") => "TOTAL"
+=UPPER("straße é") => "STRAßE É"
+=LOWER("E. E. Cummings") => "e. e. cummings"
+=PROPER("this is a TITLE") => "This Is A Title"
+=PROPER("2-way street") => "2-Way Street"
+=PROPER("76BudGet") => "76Budget"
+=TRIM(" First Quarter   Earnings ") => "First Quarter Earnings"
+=CLEAN(CHAR(9)&"Monthly report"&CHAR(10)) => "Monthly report"
+=CHAR(65) => "A"
+=CHAR(128) => "€"
+=CHAR(0) => #VALUE!
+=CODE("A") => 65
+=CODE("€") => 128
+=UNICHAR(66) => "B"
+=UNICHAR(8364) => "€"
+=UNICODE("B") => 66
+=UNICODE("€") => 8364
+=EXACT("word","word") => TRUE
+=EXACT("Word","word") => FALSE
+=FIND("M","Miriam McGovern") => 1
+=FIND("m","Miriam McGovern") => 6
+=FIND("M","Miriam McGovern",3) => 8
+=FIND("z","abc") => #VALUE!
+=SEARCH("e","Statements",6) => 7
+=SEARCH("margin","Profit Margin") => 8
+=SEARCH("p?o","xxPROfit") => 3
+=SEARCH("~?","a?b") => 2
+=SUBSTITUTE("Sales Data","Sales","Cost") => "Cost Data"
+=SUBSTITUTE("Quarter 1, 2008","1","2",1) => "Quarter 2, 2008"
+=SUBSTITUTE("Quarter 1, 2011","1","2",3) => "Quarter 1, 2012"
+=REPLACE("abcdefghijk",6,5,"*") => "abcde*k"
+=REPLACE("2009",3,2,"10") => "2010"
+=REPT("*-",3) => "*-*-*-"
+=REPT("x",0) => ""
+=T("Rainfall") => "Rainfall"
+=T(19) => ""
+=T(TRUE) => ""
+=CONCATENATE("Stream ","population") => "Stream population"
+=CONCATENATE("a",1,TRUE) => "a1TRUE"
+=CONCAT("a","b",{1,2}) => "ab12"
+=CONCAT({"x","y";"z","w"}) => "xyzw"
+=TEXTJOIN(", ",TRUE,"a","","b") => "a, b"
+=TEXTJOIN(", ",FALSE,"a","","b") => "a, , b"
+=TEXTJOIN({"-","+"},TRUE,{1,2,3,4}) => "1-2+3-4"
+=TEXTSPLIT("Dakota Texas Tennessee"," ") => {"Dakota","Texas","Tennessee"}
+=TEXTSPLIT("1,2,3;4,5,6",",",";") => {"1","2","3";"4","5","6"}
+=TEXTSPLIT("1,2;3",",",";") => {"1","2";"3",#N/A}
+=TEXTSPLIT("a,,b",",",,TRUE) => {"a","b"}
+=TEXTSPLIT("aXbxc","x",,,1) => {"a","b","c"}
+=TEXTBEFORE("Red riding hood's, red hood","hood") => "Red riding "
+=TEXTBEFORE("Red riding hood's, red hood","hood",2) => "Red riding hood's, red "
+=TEXTBEFORE("Red riding hood's, red hood","red",,1) => ""
+=TEXTBEFORE("abc","x") => #N/A
+=TEXTAFTER("Red riding hood's, red hood","hood") => "'s, red hood"
+=TEXTAFTER("Red riding hood's, red hood","hood",-1) => ""
+=TEXTAFTER("Red riding hood","x",,,,"none") => "none"
+=VALUE("$1,000") => 1000
+=VALUE("16:48:00")-VALUE("12:00:00") => ~1e-12 0.2
+=VALUE("2024-01-15") => 45306
+=VALUE("abc") => #VALUE!
+=NUMBERVALUE("2.500,27",",",".") => 2500.27
+=NUMBERVALUE("3.5%") => 0.035
+=FIXED(1234.567,1) => "1,234.6"
+=FIXED(1234.567,-1) => "1,230"
+=FIXED(-1234.567,-1,TRUE) => "-1230"
+=FIXED(44.332) => "44.33"
+=DOLLAR(1234.567,2) => "$1,234.57"
+=DOLLAR(-1234.567,-2) => "($1,200)"
+=DOLLAR(-0.123,4) => "($0.1230)"
+=VALUETOTEXT("abc") => "abc"
+=VALUETOTEXT("abc",1) => """abc"""
+=VALUETOTEXT(12.5) => "12.5"
+=ARRAYTOTEXT({1,2;"a",TRUE}) => "1, 2, a, TRUE"
+=ARRAYTOTEXT({1,2;"a",TRUE},1) => "{1,2;""a"",TRUE}"
+=ENCODEURL("http://x.com/a b") => "http%3A%2F%2Fx.com%2Fa%20b"
+=UPPER({"a","b"}) => {"A","B"}
+="a"&"b"&1 => "ab1"
+=1/3&"" => "0.333333333333333"
+=TEXT(1234.567,"$#,##0.00") => "$1,234.57"
+=TEXT(0.285,"0.0%") => "28.5%"
+=TEXT(DATE(2024,3,5),"dddd, mmmm d, yyyy") => "Tuesday, March 5, 2024"
+=TEXT(DATE(2024,3,5),"ddd mmm dd yy") => "Tue Mar 05 24"
+=TEXT(DATE(2024,3,5),"mmmmm") => "M"
+=TEXT(4.34,"# ?/?") => "4 1/3"
+=TEXT(0.5,"# ?/?") => " 1/2"
+=TEXT(3,"# ?/?") => "3    "
+=TEXT(0.3125,"?/16") => "5/16"
+=TEXT(12200000,"0.00E+00") => "1.22E+07"
+=TEXT(0.000123,"0.0E+0") => "1.2E-4"
+=TEXT(1234,"0000000") => "0001234"
+=TEXT(-5,"0;(0)") => "(5)"
+=TEXT(0,"0;(0);""zero""") => "zero"
+=TEXT(0.75,"h:mm AM/PM") => "6:00 PM"
+=TEXT(1.5,"[h]:mm") => "36:00"
+=TEXT(TIME(13,5,9),"hh:mm:ss") => "13:05:09"
+=TEXT(TIME(0,1,30)+1/86400/10,"mm:ss.0") => "01:30.1"
+=TEXT(123456789,"#,##0,,""M""") => "123M"
+=TEXT(1234567,"#,##0") => "1,234,567"
+=TEXT(5551234567,"(###) ###-####") => "(555) 123-4567"
+=TEXT(-0.001,"0.00") => "0.00"
+=TEXT(1.5,".00") => "1.50"
+=TEXT(1234.5,"General") => "1234.5"
+=TEXT(150,"[>100]""big"";""small""") => "big"
+=TEXT(50,"[>100]""big"";""small""") => "small"
+=TEXT("abc","@"" units""") => "abc units"
+=TEXT(1,"0.00;-0.00;0;""text: ""@") => "1.00"
+=TEXT(45306.5,"yyyy-mm-dd hh:mm") => "2024-01-15 12:00"
+=TEXT(1/3,"0.000") => "0.333"
+=TEXT(2.5,"0") => "3"
+=TEXT(1234.5678,"#,##0.0#") => "1,234.57"
+=TEXT(0.5,"0%") => "50%"
