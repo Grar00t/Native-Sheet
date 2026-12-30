@@ -147,6 +147,21 @@ static void test_cli(const char *bin)
     CHECK(rc == 64 && strstr(nsb_cstr(&err), "invalid port") != NULL, "reject bad port rc=%d", rc);
     nsb_clear(&out); nsb_clear(&err);
 
+    char *b3[] = {(char *)bin, "--port", "abc", "--no-browser", NULL};
+    rc = run_cli(bin, b3, &out, &err);
+    CHECK(rc == 64 && strstr(nsb_cstr(&err), "invalid port") != NULL, "reject non-numeric port rc=%d", rc);
+    nsb_clear(&out); nsb_clear(&err);
+
+    char *b4[] = {(char *)bin, "--port", "8080xyz", "--no-browser", NULL};
+    rc = run_cli(bin, b4, &out, &err);
+    CHECK(rc == 64 && strstr(nsb_cstr(&err), "invalid port") != NULL, "reject trailing-junk port rc=%d", rc);
+    nsb_clear(&out); nsb_clear(&err);
+
+    char *b5[] = {(char *)bin, "--port", NULL};
+    rc = run_cli(bin, b5, &out, &err);
+    CHECK(rc == 64 && strstr(nsb_cstr(&err), "invalid port") != NULL, "reject missing port arg rc=%d", rc);
+    nsb_clear(&out); nsb_clear(&err);
+
     /* convert + recalc round-trip */
     unsigned char rnd[4] = {0};
     ns_os_random_bytes(rnd, sizeof rnd);
@@ -285,10 +300,31 @@ static void test_http_server(const char *bin)
     CHECK(xb != NULL && xlen > 64 && memcmp(xb, "PK\x03\x04", 4) == 0, "download xlsx PK signature");
     nsb_clear(&req); nsb_clear(&resp);
 
-    /* 8. Download format header-injection attempt -> 400 and no injected header */
+    /* 8. Download format header-injection and %00 NUL-injection attempts -> 400 */
     nsb_printf(&req, "POST /api/download?format=xlsx%%0d%%0aX-Injected:1 HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-NS-Token: %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", port, token);
     CHECK(http_raw(port, req.data, req.len, &resp) && resp_status(&resp) == 400, "CRLF format injection -> 400 got=%d", resp_status(&resp));
     CHECK(strstr(nsb_cstr(&resp), "X-Injected:") == NULL, "no injected header");
+    nsb_clear(&req); nsb_clear(&resp);
+
+    nsb_printf(&req, "POST /api/download?format=csv%%00evil HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-NS-Token: %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", port, token);
+    CHECK(http_raw(port, req.data, req.len, &resp) && resp_status(&resp) == 400, "NUL format injection -> 400 got=%d", resp_status(&resp));
+    nsb_clear(&req); nsb_clear(&resp);
+
+    /* 8b. HTTP framing/header hardening: missing Host, duplicate Host, space before ':', bad HTTP version */
+    nsb_printf(&req, "GET / HTTP/1.1\r\nConnection: close\r\n\r\n");
+    CHECK(http_raw(port, req.data, req.len, &resp) && resp_status(&resp) == 400, "missing Host -> 400 got=%d", resp_status(&resp));
+    nsb_clear(&req); nsb_clear(&resp);
+
+    nsb_printf(&req, "GET / HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n\r\n", port, port);
+    CHECK(http_raw(port, req.data, req.len, &resp) && resp_status(&resp) == 400, "duplicate Host -> 400 got=%d", resp_status(&resp));
+    nsb_clear(&req); nsb_clear(&resp);
+
+    nsb_printf(&req, "POST /api/state HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-NS-Token: %s\r\nTransfer-Encoding : chunked\r\nConnection: close\r\n\r\n", port, token);
+    CHECK(http_raw(port, req.data, req.len, &resp) && resp_status(&resp) == 400, "space before colon -> 400 got=%d", resp_status(&resp));
+    nsb_clear(&req); nsb_clear(&resp);
+
+    nsb_printf(&req, "GET / HTTP/1.9\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n\r\n", port);
+    CHECK(http_raw(port, req.data, req.len, &resp) && resp_status(&resp) == 400, "bad HTTP version -> 400 got=%d", resp_status(&resp));
     nsb_clear(&req); nsb_clear(&resp);
 
     /* 9. Clean shutdown via /api/quit */
@@ -323,6 +359,79 @@ static void test_http_server(const char *bin)
     CHECK(found_rec && mode_ok, "recovery file created with 0600 permissions");
 }
 
+static void test_ui_dir_symlink_guard(const char *bin)
+{
+    unsigned char rnd[4] = {0};
+    ns_os_random_bytes(rnd, sizeof rnd);
+    char uidir[128], okfile[192], linkfile[192], secret[192];
+    snprintf(uidir, sizeof uidir, "/tmp/ns-uidir-%02x%02x%02x%02x", rnd[0], rnd[1], rnd[2], rnd[3]);
+    snprintf(secret, sizeof secret, "/tmp/ns-secret-%02x%02x%02x%02x.txt", rnd[0], rnd[1], rnd[2], rnd[3]);
+    snprintf(okfile, sizeof okfile, "%s/index.html", uidir);
+    snprintf(linkfile, sizeof linkfile, "%s/escape.txt", uidir);
+    CHECK(mkdir(uidir, 0700) == 0, "mkdir uidir");
+    CHECK(ns_write_file_atomic(okfile, "<html>ok</html>", 15), "write okfile");
+    CHECK(ns_write_file_atomic(secret, "TOPSECRET", 9), "write secret");
+    CHECK(symlink(secret, linkfile) == 0, "create escaping symlink");
+
+    int op[2];
+    if (pipe(op) != 0) { CHECK(false, "pipe failed"); goto cleanup; }
+    pid_t pid = fork();
+    if (pid == 0) {
+        dup2(op[1], STDOUT_FILENO);
+        close(op[0]); close(op[1]);
+        char *args[] = {(char *)bin, "--port", "0", "--no-browser", "--ui-dir", uidir, NULL};
+        execv(bin, args);
+        _exit(127);
+    }
+    close(op[1]);
+
+    char banner[1024];
+    size_t blen = 0;
+    while (blen + 1 < sizeof banner) {
+        ssize_t n = read(op[0], banner + blen, sizeof banner - 1 - blen);
+        if (n <= 0) break;
+        blen += (size_t)n;
+        banner[blen] = 0;
+        if (strstr(banner, "Press Ctrl+C")) break;
+    }
+    close(op[0]);
+
+    int port = 0;
+    char token[65] = {0};
+    const char *u = strstr(banner, "http://127.0.0.1:");
+    if (u) {
+        port = atoi(u + 17);
+        const char *tk = strstr(u, "#token=");
+        if (tk && strlen(tk + 7) >= 64) memcpy(token, tk + 7, 64);
+    }
+    CHECK(port > 0 && strlen(token) == 64, "ui-dir server started port=%d", port);
+    if (port > 0 && strlen(token) == 64) {
+        NsBuf req = {0}, resp = {0};
+        nsb_printf(&req, "GET / HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n\r\n", port);
+        CHECK(http_raw(port, req.data, req.len, &resp) && resp_status(&resp) == 200 && strstr(nsb_cstr(&resp), "<html>ok</html>") != NULL, "ui-dir serves local file");
+        nsb_clear(&req); nsb_clear(&resp);
+
+        nsb_printf(&req, "GET /escape.txt HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n\r\n", port);
+        CHECK(http_raw(port, req.data, req.len, &resp) && resp_status(&resp) == 404 && strstr(nsb_cstr(&resp), "TOPSECRET") == NULL, "ui-dir blocks symlink escape -> 404 got=%d", resp_status(&resp));
+        nsb_clear(&req); nsb_clear(&resp);
+
+        nsb_printf(&req, "POST /api/quit HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-NS-Token: %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", port, token);
+        CHECK(http_raw(port, req.data, req.len, &resp) && resp_status(&resp) == 200, "ui-dir server quit");
+        nsb_free(&req); nsb_free(&resp);
+    } else {
+        kill(pid, SIGTERM);
+    }
+    int st = 0;
+    waitpid(pid, &st, 0);
+    CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, "ui-dir server clean exit");
+
+cleanup:
+    unlink(linkfile);
+    unlink(okfile);
+    unlink(secret);
+    rmdir(uidir);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) {
@@ -331,6 +440,7 @@ int main(int argc, char **argv)
     }
     test_cli(argv[1]);
     test_http_server(argv[1]);
+    test_ui_dir_symlink_guard(argv[1]);
     printf("cli_http: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

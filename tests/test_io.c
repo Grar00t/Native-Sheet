@@ -295,6 +295,43 @@ static void test_xml_and_files(void)
     ns_zip_add(&zw, "a.txt", "hi", 2);
     NsBuf zip = {0};
     ns_zip_finish(&zw, &zip);
+    /* Archive comment containing forged EOCD bytes still opens cleanly. */
+    {
+        NsBuf zc = {0};
+        nsb_put(&zc, zip.data, zip.len);
+        const char fake_comment[] = "note PK\x05\x06 trailing comment";
+        size_t clen = sizeof(fake_comment) - 1;
+        zc.data[zc.len - 2] = (char)(clen & 0xFF);
+        zc.data[zc.len - 1] = (char)((clen >> 8) & 0xFF);
+        nsb_put(&zc, fake_comment, clen);
+        NsZipReader zr;
+        char err[128];
+        CHECK(ns_zip_open(&zr, (const uint8_t *)zc.data, zc.len, err, sizeof err));
+        NsBuf item = {0};
+        CHECK(ns_zip_read(&zr, "a.txt", &item, err, sizeof err) && item.len == 2 && memcmp(item.data, "hi", 2) == 0);
+        nsb_free(&item);
+        ns_zip_close(&zr);
+        nsb_free(&zc);
+    }
+    /* Stored ZIP entry with csize != usize is rejected. */
+    {
+        NsBuf zm = {0};
+        nsb_put(&zm, zip.data, zip.len);
+        size_t cdp = 0;
+        for (size_t i = 0; i + 4 <= zm.len; i++) if (!memcmp(zm.data + i, "PK\x01\x02", 4)) { cdp = i; break; }
+        CHECK(cdp > 0);
+        if (cdp > 0) {
+            zm.data[cdp + 24] = 9; /* usize = 9 != csize = 2 */
+            NsZipReader zr;
+            char err[128];
+            CHECK(ns_zip_open(&zr, (const uint8_t *)zm.data, zm.len, err, sizeof err));
+            NsBuf item = {0};
+            CHECK(!ns_zip_read(&zr, "a.txt", &item, err, sizeof err));
+            nsb_free(&item);
+            ns_zip_close(&zr);
+        }
+        nsb_free(&zm);
+    }
     /* Inflate extra-field length in the single central-directory entry past cd_size. */
     size_t cd_pos = 0;
     for (size_t i = 0; i + 4 <= zip.len; i++) {
@@ -309,6 +346,49 @@ static void test_xml_and_files(void)
         CHECK(!ns_zip_open(&zr, (const uint8_t *)zip.data, zip.len, err, sizeof err));
     }
     nsb_free(&zip);
+
+    /* JSON parser rejects embedded NUL inside numbers. */
+    {
+        const char bad_json[] = "{\"a\":1\0garbage}";
+        char jerr[128];
+        NsJson *j = nj_parse(bad_json, sizeof(bad_json) - 1, jerr, sizeof jerr);
+        CHECK(j == NULL);
+        nj_free(j);
+    }
+
+    /* Crafted XLSX with malformed styles (out-of-range/negative ids, stray elements) loads safely. */
+    {
+        NsZipWriter xw = {0};
+        const char *rels = "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                           "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>";
+        const char *wb = "<?xml version=\"1.0\"?><workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">"
+                         "<sheets><sheet name=\"S1\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>";
+        const char *wbrels = "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                             "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>"
+                             "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>";
+        const char *styles = "<?xml version=\"1.0\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
+                             "<fills><stop/><color rgb=\"FF112233\"/></fills>"
+                             "<borders><diagonal style=\"thin\"/></borders>"
+                             "<cellXfs><xf fontId=\"-1\" fillId=\"99\" borderId=\"-5\"/></cellXfs></styleSheet>";
+        const char *sheet = "<?xml version=\"1.0\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
+                            "<sheetData><row r=\"1\"><c r=\"A1\" s=\"0\"><v>42</v></c></row></sheetData></worksheet>";
+        ns_zip_add(&xw, "_rels/.rels", rels, strlen(rels));
+        ns_zip_add(&xw, "xl/workbook.xml", wb, strlen(wb));
+        ns_zip_add(&xw, "xl/_rels/workbook.xml.rels", wbrels, strlen(wbrels));
+        ns_zip_add(&xw, "xl/styles.xml", styles, strlen(styles));
+        ns_zip_add(&xw, "xl/worksheets/sheet1.xml", sheet, strlen(sheet));
+        NsBuf xbuf = {0};
+        ns_zip_finish(&xw, &xbuf);
+        char err[256];
+        NsBook *xb = ns_xlsx_read((const uint8_t *)xbuf.data, xbuf.len, err, sizeof err);
+        CHECK(xb != NULL && xb->nsheets == 1);
+        if (xb) {
+            NsValue v = ns_sheet_value(xb->sheets[0], 0, 0);
+            CHECK(v.t == NV_NUM && v.n == 42);
+            ns_book_free(xb);
+        }
+        nsb_free(&xbuf);
+    }
 
 #ifndef _WIN32
     /* Private atomic write creates a 0600 file and round-trips exact bytes. */

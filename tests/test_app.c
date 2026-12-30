@@ -569,6 +569,34 @@ static void test_sheets_comments_scripts(void)
     CHECK(ns_style_get(app->book, ns_cell_style(sheet(app, 0), 0, 0))->bold, "macro applied bold");
     CHECK(ok(app, "undo", "{}"), "undo macro as one step");
     CHECK(!ns_style_get(app->book, ns_cell_style(sheet(app, 0), 0, 0))->bold, "macro undone");
+    /* Workbook scripts must not invoke host filesystem or session-control commands. */
+    CHECK(ok(app, "script", "{\"action\":\"save\",\"script\":{\"name\":\"BadFile\",\"steps\":[{\"cmd\":\"file\",\"args\":{\"action\":\"saveCopy\",\"path\":\"/tmp/ns-script-escape.xlsx\"}}]}}"), "save bad file script");
+    j = call(app, "script", "{\"action\":\"run\",\"name\":\"BadFile\"}");
+    CHECK(!nj_get_bool(j, "ok", true), "script cannot call file");
+    nj_free(j);
+    CHECK(ok(app, "script", "{\"action\":\"save\",\"script\":{\"name\":\"BadDir\",\"steps\":[{\"cmd\":\"listDir\",\"args\":{\"path\":\"/tmp\"}}]}}"), "save bad listDir script");
+    j = call(app, "script", "{\"action\":\"run\",\"name\":\"BadDir\"}");
+    CHECK(!nj_get_bool(j, "ok", true), "script cannot call listDir");
+    nj_free(j);
+    CHECK(ok(app, "script", "{\"action\":\"save\",\"script\":{\"name\":\"BadUndo\",\"steps\":[{\"cmd\":\"undo\",\"args\":{}}]}}"), "save bad undo script");
+    j = call(app, "script", "{\"action\":\"run\",\"name\":\"BadUndo\"}");
+    CHECK(!nj_get_bool(j, "ok", true), "script cannot call undo");
+    nj_free(j);
+    /* listDir on a missing directory fails cleanly without leaking memory. */
+    j = call(app, "listDir", "{\"path\":\"/tmp/ns-definitely-does-not-exist-987654321\"}");
+    CHECK(!nj_get_bool(j, "ok", true), "missing listDir fails cleanly");
+    nj_free(j);
+    /* Group-by query with zero aggregations runs without UB. */
+    NsApp *qg = fresh();
+    put(qg, "A1", "Dept"); put(qg, "B1", "Val");
+    put(qg, "A2", "Eng");  put(qg, "B2", "10");
+    put(qg, "A3", "Eng");  put(qg, "B3", "20");
+    put(qg, "A4", "Ops");  put(qg, "B4", "5");
+    j = call(qg, "queryPreview", "{\"query\":{\"source\":{\"type\":\"range\",\"ref\":\"Sheet1!A1:B4\"},\"steps\":[{\"op\":\"groupBy\",\"keys\":[\"Dept\"],\"aggs\":[]}]}}");
+    NsJson *qpv = nj_get(j, "preview");
+    CHECK(nj_get_bool(j, "ok", false) && qpv && nj_get_num(qpv, "total", 0) == 2, "group-by zero aggs");
+    nj_free(j);
+    ns_app_free(qg);
     ns_app_free(app);
 }
 
