@@ -17,6 +17,7 @@ static int g_fail, g_pass;
         }                                                             \
     } while (0)
 
+static NsJson *call(NsApp *app, const char *cmd, const char *fmt, ...) NS_FMT(3, 4);
 static NsJson *call(NsApp *app, const char *cmd, const char *fmt, ...)
 {
     char body[8192];
@@ -33,6 +34,7 @@ static NsJson *call(NsApp *app, const char *cmd, const char *fmt, ...)
     return j;
 }
 
+static bool ok(NsApp *app, const char *cmd, const char *fmt, ...) NS_FMT(3, 4);
 static bool ok(NsApp *app, const char *cmd, const char *fmt, ...)
 {
     char body[8192];
@@ -322,7 +324,7 @@ static void test_analysis_tools(void)
     put(app, "A1", "X");
     put(app, "B1", "Y");
     for (int i = 0; i < 6; i++) {
-        char ref[8];
+        char ref[16];
         snprintf(ref, sizeof ref, "A%d", i + 2);
         put(app, ref, xs[i]);
         snprintf(ref, sizeof ref, "B%d", i + 2);
@@ -358,7 +360,7 @@ static void test_analysis_tools(void)
     nj_free(j);
     /* Forecast sheet over a perfectly linear series extends it exactly. */
     for (int i = 0; i < 12; i++) {
-        char ref[8], v[16];
+        char ref[16], v[16];
         snprintf(ref, sizeof ref, "F%d", i + 1);
         snprintf(v, sizeof v, "%d", i + 1);
         put(app, ref, v);
@@ -456,7 +458,7 @@ static void test_rules(void)
 {
     NsApp *app = fresh();
     for (int i = 1; i <= 5; i++) {
-        char ref[8], v[8];
+        char ref[16], v[16];
         snprintf(ref, sizeof ref, "A%d", i);
         snprintf(v, sizeof v, "%d", i * 10);
         put(app, ref, v);

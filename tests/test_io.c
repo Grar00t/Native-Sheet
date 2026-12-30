@@ -1,4 +1,9 @@
-/* DEFLATE, ZIP, CSV and XLSX round-trip tests, plus malformed-input checks. */
+/* DEFLATE, ZIP, XML, CSV, atomic file and XLSX round-trip tests, plus malformed-input checks. */
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include "ns_io.h"
 
 static int g_fail, g_pass;
@@ -261,10 +266,72 @@ static void test_xlsx_roundtrip(const char *save_path)
     ns_book_free(b);
 }
 
+static void test_xml_and_files(void)
+{
+    /* Valid numeric entities decode; malformed/NUL/illegal XML 1.0 controls do not inject NUL. */
+    const char *xml = "<r>&#65;&#x42;&#0;&#x;&#;&#1114112;&#55296;&#x1F600;</r>";
+    NsXml x;
+    ns_xml_init(&x, xml, strlen(xml));
+    CHECK(ns_xml_next(&x) == NX_START && ns_xml_is(&x, "r"));
+    CHECK(ns_xml_next(&x) == NX_TEXT);
+    CHECK(memchr(x.text.data, '\0', x.text.len) == NULL);
+    CHECK(ns_utf8_valid(x.text.data, x.text.len));
+    CHECK(x.text.len >= 2 && x.text.data[0] == 'A' && x.text.data[1] == 'B');
+    CHECK(strstr(x.text.data, "&#0;") != NULL);
+    CHECK(strstr(x.text.data, "&#x;") != NULL);
+    CHECK(strstr(x.text.data, "&#;") != NULL);
+    CHECK(strstr(x.text.data, "\xF0\x9F\x98\x80") != NULL);
+    CHECK(ns_xml_next(&x) == NX_END);
+    ns_xml_free(&x);
+
+    /* DOCTYPE is rejected (no XXE). */
+    const char *xxe = "<!DOCTYPE foo [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><r>&x;</r>";
+    ns_xml_init(&x, xxe, strlen(xxe));
+    CHECK(ns_xml_next(&x) == NX_ERROR);
+    ns_xml_free(&x);
+
+    /* Truncated ZIP central directory extra field is rejected cleanly. */
+    NsZipWriter zw = {0};
+    ns_zip_add(&zw, "a.txt", "hi", 2);
+    NsBuf zip = {0};
+    ns_zip_finish(&zw, &zip);
+    /* Inflate extra-field length in the single central-directory entry past cd_size. */
+    size_t cd_pos = 0;
+    for (size_t i = 0; i + 4 <= zip.len; i++) {
+        if (!memcmp(zip.data + i, "PK\x01\x02", 4)) { cd_pos = i; break; }
+    }
+    CHECK(cd_pos > 0);
+    if (cd_pos > 0) {
+        zip.data[cd_pos + 30] = (char)0xFF;
+        zip.data[cd_pos + 31] = (char)0x0F;
+        NsZipReader zr;
+        char err[128];
+        CHECK(!ns_zip_open(&zr, (const uint8_t *)zip.data, zip.len, err, sizeof err));
+    }
+    nsb_free(&zip);
+
+#ifndef _WIN32
+    /* Private atomic write creates a 0600 file and round-trips exact bytes. */
+    char path[128];
+    unsigned char rnd[4] = {0};
+    ns_os_random_bytes(rnd, sizeof rnd);
+    snprintf(path, sizeof path, "/tmp/ns-io-priv-%02x%02x%02x%02x.bin", rnd[0], rnd[1], rnd[2], rnd[3]);
+    CHECK(ns_write_file_atomic_private(path, "secret-data", 11));
+    struct stat st;
+    CHECK(stat(path, &st) == 0 && (st.st_mode & 0777) == 0600);
+    size_t rlen = 0;
+    char *back = ns_read_file(path, &rlen);
+    CHECK(back != NULL && rlen == 11 && memcmp(back, "secret-data", 11) == 0);
+    free(back);
+    unlink(path);
+#endif
+}
+
 int main(int argc, char **argv)
 {
     test_deflate();
     test_csv();
+    test_xml_and_files();
     test_xlsx_roundtrip(argc > 1 ? argv[1] : NULL);
     printf("io: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
