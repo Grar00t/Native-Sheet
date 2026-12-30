@@ -956,9 +956,9 @@ static NsValue linest_common(NsEval *e, int argc, NsValue *argv, bool logy)
 {
     OBOOL(2, constant, true);
     OBOOL(3, stats, false);
-    double *y, *x;
-    int n, k;
-    bool row;
+    double *y = NULL, *x = NULL;
+    int n = 0, k = 0;
+    bool row = false;
     NsErr err = regression_data(e, argv[0], HAS(1) ? argv[1] : nv_missing(), HAS(1), logy, &y, &x, &n, &k, &row);
     if (err) return nv_err(err);
     Fit fit;
@@ -991,9 +991,9 @@ FN(f_logest) { return linest_common(e, argc, argv, true); }
 static NsValue trend_common(NsEval *e, int argc, NsValue *argv, bool logy)
 {
     OBOOL(3, constant, true);
-    double *y, *x;
-    int n, k;
-    bool row;
+    double *y = NULL, *x = NULL;
+    int n = 0, k = 0;
+    bool row = false;
     NsErr err = regression_data(e, argv[0], HAS(1) ? argv[1] : nv_missing(), HAS(1), logy, &y, &x, &n, &k, &row);
     if (err) return nv_err(err);
     Fit fit;

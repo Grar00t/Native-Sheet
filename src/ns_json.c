@@ -354,7 +354,11 @@ static NsJson *parse_value(NjParser *p)
     } else if (c == '-' || (c >= '0' && c <= '9')) {
         size_t start = p->pos;
         if (p->s[p->pos] == '-') p->pos++;
-        while (p->pos < p->len && strchr("0123456789.eE+-", p->s[p->pos])) p->pos++;
+        while (p->pos < p->len) {
+            char nc = p->s[p->pos];
+            if ((nc >= '0' && nc <= '9') || nc == '.' || nc == 'e' || nc == 'E' || nc == '+' || nc == '-') p->pos++;
+            else break;
+        }
         char tmp[64];
         size_t n = p->pos - start;
         if (n >= sizeof tmp) { p->err = "number too long"; return NULL; }
@@ -362,7 +366,7 @@ static NsJson *parse_value(NjParser *p)
         tmp[n] = 0;
         char *end;
         double v = strtod(tmp, &end);
-        if (*end) { p->err = "bad number"; return NULL; }
+        if (end == tmp || *end) { p->err = "bad number"; return NULL; }
         result = nj_num(v);
     } else {
         p->err = "unexpected character";

@@ -417,6 +417,7 @@ FN(f_product)
 
 FN(f_sumproduct)
 {
+    if (argc <= 0 || argc > 255) return nv_err(NE_VALUE);
     NsArray *arrs[255];
     for (int i = 0; i < argc; i++) {
         NsErr err = NE_VALUE;

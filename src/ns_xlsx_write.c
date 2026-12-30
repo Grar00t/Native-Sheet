@@ -22,7 +22,7 @@ static uint32_t sst_add(Sst *t, const char *s, uint32_t len)
 {
     if (!t->table || t->n * 2 >= t->tsize) {
         size_t ns = t->tsize ? t->tsize * 2 : 1024;
-        int64_t *nt = malloc(sizeof(int64_t) * ns);
+        int64_t *nt = ns_alloc(sizeof(int64_t) * ns);
         for (size_t i = 0; i < ns; i++) nt[i] = -1;
         for (size_t i = 0; i < t->n; i++) {
             size_t h = (size_t)ns_hash_bytes(t->strs[i], t->lens[i]) & (ns - 1);

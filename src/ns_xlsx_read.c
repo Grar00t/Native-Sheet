@@ -306,12 +306,16 @@ static void read_styles(Rd *r, const char *path)
         NsXmlTok t;
         enum { NONE, FONTS, FILLS, BORDERS, XFS, DXFS, OTHER_XFS } sect = NONE;
         NsStyle font;
-        Fill fill;
+        ns_style_default(&font);
+        Fill fill = {NS_NOCOLOR, NS_NOCOLOR, false};
         Border border;
+        memset(&border, 0, sizeof border);
+        for (int i = 0; i < NS_BD_COUNT; i++) border.side[i].color = NS_NOCOLOR;
         int bside = -1;
         NsJson *dxf = NULL;
         int dxf_part = 0; /* 1 font, 2 fill, 3 border */
         NsStyle xfst;
+        ns_style_default(&xfst);
         bool in_xf = false;
         while ((t = ns_xml_next(&x)) != NX_EOF && t != NX_ERROR) {
             if (t == NX_START) {
@@ -395,19 +399,22 @@ static void read_styles(Rd *r, const char *path)
                     in_xf = true;
                     const char *fid = ns_xml_attr(&x, "fontId"), *flid = ns_xml_attr(&x, "fillId");
                     const char *bid = ns_xml_attr(&x, "borderId"), *nid = ns_xml_attr(&x, "numFmtId");
-                    if (fid && (size_t)atoi(fid) < nfonts) {
-                        NsStyle *f = &fonts[atoi(fid)];
+                    int fi = fid ? atoi(fid) : -1;
+                    if (fi >= 0 && (size_t)fi < nfonts && fonts) {
+                        NsStyle *f = &fonts[fi];
                         memcpy(xfst.font, f->font, sizeof xfst.font);
                         xfst.size = f->size; xfst.bold = f->bold; xfst.italic = f->italic; xfst.underline = f->underline;
                         xfst.strike = f->strike; xfst.vert = f->vert; xfst.color = f->color;
                     }
-                    if (flid && (size_t)atoi(flid) < nfills) {
-                        Fill *fl = &fills[atoi(flid)];
+                    int fli = flid ? atoi(flid) : -1;
+                    if (fli >= 0 && (size_t)fli < nfills && fills) {
+                        Fill *fl = &fills[fli];
                         if (fl->solid) xfst.fill = fl->fg != NS_NOCOLOR ? fl->fg : fl->bg;
                     }
-                    if (bid && (size_t)atoi(bid) < nborders)
+                    int bi = bid ? atoi(bid) : -1;
+                    if (bi >= 0 && (size_t)bi < nborders && borders)
                         for (int i = 0; i < NS_BD_COUNT; i++) {
-                            xfst.border[i] = borders[atoi(bid)].side[i];
+                            xfst.border[i] = borders[bi].side[i];
                             if (xfst.border[i].style == 255) xfst.border[i].style = 0;
                         }
                     if (nid) {
@@ -999,8 +1006,8 @@ static void read_sheet(Rd *r, NsSheet *s, const char *path)
                     note = nj_obj();
                     const char *ref = ns_xml_attr(&cx, "ref"), *aid = ns_xml_attr(&cx, "authorId");
                     nj_set(note, "ref", nj_str(ref ? ref : "A1"));
-                    size_t ai = aid ? (size_t)atoi(aid) : 0;
-                    if (ai < nauth) nj_set(note, "author", nj_str(authors[ai]));
+                    int ai_s = aid ? atoi(aid) : 0;
+                    if (ai_s >= 0 && (size_t)ai_s < nauth && authors) nj_set(note, "author", nj_str(authors[ai_s]));
                     nsb_clear(&text);
                 } else if (note && ns_xml_is(&cx, "t")) {
                     in_t = true;

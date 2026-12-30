@@ -15,11 +15,16 @@ bool ns_zip_open(NsZipReader *z, const uint8_t *data, size_t len, char *err, siz
     z->data = data;
     z->len = len;
     if (len < 22) { fail(err, errlen, "not a ZIP file (too small)"); return false; }
-    /* End of central directory: search backwards over the comment. */
+    /* End of central directory: search backwards over the comment and verify comment length. */
     size_t eocd = SIZE_MAX;
     size_t lo = len > 22 + 65535 ? len - 22 - 65535 : 0;
     for (size_t i = len - 22 + 1; i-- > lo;) {
-        if (rd32(data + i) == 0x06054b50u) { eocd = i; break; }
+        if (rd32(data + i) == 0x06054b50u && i + 22 + rd16(data + i + 20) == len) { eocd = i; break; }
+    }
+    if (eocd == SIZE_MAX) {
+        for (size_t i = len - 22 + 1; i-- > lo;) {
+            if (rd32(data + i) == 0x06054b50u) { eocd = i; break; }
+        }
     }
     if (eocd == SIZE_MAX) { fail(err, errlen, "not a ZIP file (no end record)"); return false; }
     size_t count = rd16(data + eocd + 10);
@@ -74,6 +79,7 @@ bool ns_zip_read(NsZipReader *z, const char *name, NsBuf *out, char *err, size_t
     size_t limit = e->usize < budget ? e->usize : budget;
     nsb_clear(out);
     if (e->method == 0) {
+        if (e->csize != e->usize) { fail(err, errlen, "ZIP entry size mismatch"); return false; }
         if (e->csize > limit) { fail(err, errlen, "ZIP entry is too large"); return false; }
         nsb_put(out, z->data + start, e->csize);
     } else if (e->method == 8) {

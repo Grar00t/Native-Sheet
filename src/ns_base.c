@@ -4,6 +4,7 @@
 #include <windows.h>
 #else
 #define _POSIX_C_SOURCE 200809L
+#include <errno.h>
 #include <fcntl.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -488,7 +489,12 @@ bool ns_os_random_bytes(void *out, size_t n)
     if (fd < 0) return false;
     while (n > 0) {
         ssize_t r = read(fd, p, n);
-        if (r <= 0) { close(fd); return false; }
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            return false;
+        }
+        if (r == 0) { close(fd); return false; }
         p += r;
         n -= (size_t)r;
     }
@@ -529,7 +535,7 @@ double ns_now_serial(void)
 {
     double now = ns_unix_time();
     time_t secs = (time_t)now;
-    struct tm lt;
+    struct tm lt = {0};
 #if defined(_WIN32)
     localtime_s(&lt, &secs);
 #else
@@ -551,7 +557,7 @@ double ns_now_serial(void)
 void ns_iso_timestamp(char out[32])
 {
     time_t secs = (time_t)ns_unix_time();
-    struct tm g;
+    struct tm g = {0};
 #if defined(_WIN32)
     gmtime_s(&g, &secs);
 #else
@@ -568,9 +574,15 @@ char *ns_read_file(const char *path, size_t *len)
     if (!f) return NULL;
     NsBuf b = {0};
     char tmp[65536];
-    size_t n;
-    while ((n = fread(tmp, 1, sizeof tmp, f)) > 0) nsb_put(&b, tmp, n);
-    bool err = ferror(f) != 0;
+    bool err = false;
+    for (;;) {
+        size_t n = fread(tmp, 1, sizeof tmp, f);
+        if (n > 0) nsb_put(&b, tmp, n);
+        if (n < sizeof tmp) {
+            err = ferror(f) != 0;
+            break;
+        }
+    }
     fclose(f);
     if (err) { nsb_free(&b); return NULL; }
     if (len) *len = b.len;
@@ -581,7 +593,8 @@ static bool write_file_atomic_impl(const char *path, const void *data, size_t le
 {
     NsBuf tmp = {0};
     unsigned char rnd[6];
-    if (!ns_os_random_bytes(rnd, sizeof rnd)) memset(rnd, 0x5a, sizeof rnd);
+    if (!ns_os_random_bytes(rnd, sizeof rnd))
+        for (size_t i = 0; i < sizeof rnd; i++) rnd[i] = (unsigned char)ns_random_u64();
     nsb_printf(&tmp, "%s.%02x%02x%02x%02x%02x%02x.tmp", path, rnd[0], rnd[1], rnd[2], rnd[3], rnd[4], rnd[5]);
 #if defined(_WIN32)
     (void)private_mode;

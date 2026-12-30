@@ -114,6 +114,8 @@ static bool req_rect(Ctx *c, const char *key, NsRect *r)
 
 static bool req_cell(Ctx *c, uint32_t *r, uint32_t *col)
 {
+    *r = 0;
+    *col = 0;
     NsJson *jr = nj_get(c->q, "r"), *jc = nj_get(c->q, "c");
     if (!jr || !jc) return fail(c, 400, "\"r\" and \"c\" are required");
     *r = clamp_u(nj_as_num(jr, 0), NS_MAX_ROWS);
@@ -1456,13 +1458,13 @@ static bool h_list_dir(Ctx *c)
         path = home ? home : ".";
     }
     snprintf(buf, sizeof buf, "%s", path);
-    NsJson *entries = nj_arr();
 #ifdef _WIN32
     char pat[4200];
     snprintf(pat, sizeof pat, "%s\\*", buf);
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA(pat, &fd);
     if (h == INVALID_HANDLE_VALUE) return fail(c, 404, "cannot open the folder \"%s\"", buf);
+    NsJson *entries = nj_arr();
     do {
         const char *nm = fd.cFileName;
         if (!strcmp(nm, ".") || !strcmp(nm, "..") || nm[0] == '.') continue;
@@ -1478,6 +1480,7 @@ static bool h_list_dir(Ctx *c)
 #else
     DIR *d = opendir(buf);
     if (!d) return fail(c, 404, "cannot open the folder \"%s\"", buf);
+    NsJson *entries = nj_arr();
     struct dirent *de;
     while ((de = readdir(d)) && entries->count < 5000) {
         const char *nm = de->d_name;
@@ -2657,7 +2660,7 @@ static bool h_remove_duplicates(Ctx *c)
     if (!check_cells_editable(c, s, r)) return false;
     r = clip_used(s, r);
     NsJson *cols = nj_get(c->q, "cols");
-    uint32_t cl[512];
+    uint32_t cl[512] = {0};
     size_t n = 0;
     for (size_t i = 0; cols && i < cols->count && n < 512; i++) cl[n++] = (uint32_t)nj_as_num(cols->items[i], 0);
     size_t removed = ns_remove_duplicates(c->b, s, r, cl, n, nj_get_bool(c->q, "header", true));
@@ -2676,7 +2679,7 @@ static bool h_text_to_columns(Ctx *c)
     r = clip_used(s, r);
     r.c2 = r.c1;
     NsJson *widths = nj_get(c->q, "widths");
-    int w[256];
+    int w[256] = {0};
     size_t nw = 0;
     for (size_t i = 0; widths && i < widths->count && nw < 256; i++) w[nw++] = (int)nj_as_num(widths->items[i], 1);
     const char *q = nj_get_str(c->q, "qualifier", "\"");
@@ -2706,7 +2709,7 @@ static bool h_subtotal(Ctx *c)
         return true;
     }
     NsJson *cols = nj_get(c->q, "cols");
-    uint32_t cl[512];
+    uint32_t cl[512] = {0};
     size_t n = 0;
     for (size_t i = 0; cols && i < cols->count && n < 512; i++) cl[n++] = (uint32_t)nj_as_num(cols->items[i], 0);
     if (!n) return fail(c, 400, "choose at least one column to subtotal");
@@ -2777,10 +2780,14 @@ static bool h_consolidate(Ctx *c)
 
 static bool parse_cell_ref(Ctx *c, const char *text, NsSheet **s, uint32_t *r, uint32_t *col)
 {
+    *s = NULL;
+    *r = 0;
+    *col = 0;
     NsArea a;
     if (!text || !ns_parse_area(c->b, active(c->b), text, strlen(text), &a) || a.r1 != a.r2 || a.c1 != a.c2)
         return fail(c, 400, "\"%s\" must be a single cell reference", text ? text : "");
     *s = ns_book_sheet_by_id(c->b, a.sheet_id);
+    if (!*s) return fail(c, 400, "referenced sheet does not exist");
     *r = a.r1;
     *col = a.c1;
     return true;
@@ -3960,6 +3967,7 @@ static bool h_sheet_op(Ctx *c)
                 if (!ns_book_sheet_by_name(b, buf, strlen(buf))) { name = ns_strdup(buf); break; }
             }
         }
+        if (!name) return fail(c, 400, "could not generate a sheet name");
         if (!ns_sheet_name_valid(name, err, sizeof err)) { free(name); return fail(c, 400, "%s", err); }
         if (ns_book_sheet_by_name(b, name, strlen(name))) { free(name); return fail(c, 400, "that name is already taken"); }
         int index = (int)nj_get_int(c->q, "index", (long long)b->active + 1);
@@ -4824,10 +4832,18 @@ static bool is_view_only(const char *cmd)
     return !strcmp(cmd, "sheetView") || !strcmp(cmd, "calc") || !strcmp(cmd, "undo") || !strcmp(cmd, "file") || !strcmp(cmd, "poll");
 }
 
+static bool script_disallowed(const char *cmd)
+{
+    return !strcmp(cmd, "file") || !strcmp(cmd, "listDir") || !strcmp(cmd, "undo") ||
+           !strcmp(cmd, "script") || !strcmp(cmd, "poll");
+}
+
 static bool dispatch(Ctx *c, const char *name, bool top_level)
 {
     const Command *cmd = find_command(name);
     if (!cmd) return fail(c, 404, "unknown command \"%s\"", name);
+    if (c->in_script && script_disallowed(name))
+        return fail(c, 403, "command \"%s\" is not allowed inside a workbook script", name);
     NsApp *app = c->app;
     bool mutating = cmd->scope != SC_NONE;
     if (mutating && app->readonly) return fail(c, 423, "this workbook is open in Protected View; enable editing to make changes");

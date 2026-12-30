@@ -661,8 +661,9 @@ void ns_numfmt_render(const char *code, NsValue v, NsBuf *out, uint32_t *color)
 {
     if (color) *color = NS_NOCOLOR;
     if (!code || !*code) code = "General";
-    Section secs[4];
+    Section secs[4] = {{0}};
     size_t n = split_sections(code, secs, 4);
+    if (n == 0) { secs[0].s = "General"; secs[0].len = 7; n = 1; }
     for (size_t i = 0; i < n; i++) parse_section_head(&secs[i]);
 
     if (v.t == NV_STR) {

@@ -679,12 +679,12 @@ static NsErr bond_setup(NsEval *e, NsValue *argv, int si, int fi, int bi, int ar
     return NE_NONE;
 }
 
-FN(f_couppcd) { Bond b; NsErr err = bond_setup(e, argv, 0, 2, 3, argc, &b); if (err) return nv_err(err); return nv_num(b.c.pcd); }
-FN(f_coupncd) { Bond b; NsErr err = bond_setup(e, argv, 0, 2, 3, argc, &b); if (err) return nv_err(err); return nv_num(b.c.ncd); }
-FN(f_coupnum) { Bond b; NsErr err = bond_setup(e, argv, 0, 2, 3, argc, &b); if (err) return nv_err(err); return nv_num(b.c.n); }
-FN(f_coupdays) { Bond b; NsErr err = bond_setup(e, argv, 0, 2, 3, argc, &b); if (err) return nv_err(err); return nv_num(b.E); }
-FN(f_coupdaybs) { Bond b; NsErr err = bond_setup(e, argv, 0, 2, 3, argc, &b); if (err) return nv_err(err); return nv_num(b.A); }
-FN(f_coupdaysnc) { Bond b; NsErr err = bond_setup(e, argv, 0, 2, 3, argc, &b); if (err) return nv_err(err); return nv_num(b.DSC); }
+FN(f_couppcd) { Bond b = {0}; NsErr err = bond_setup(e, argv, 0, 2, 3, argc, &b); if (err) return nv_err(err); return nv_num(b.c.pcd); }
+FN(f_coupncd) { Bond b = {0}; NsErr err = bond_setup(e, argv, 0, 2, 3, argc, &b); if (err) return nv_err(err); return nv_num(b.c.ncd); }
+FN(f_coupnum) { Bond b = {0}; NsErr err = bond_setup(e, argv, 0, 2, 3, argc, &b); if (err) return nv_err(err); return nv_num(b.c.n); }
+FN(f_coupdays) { Bond b = {0}; NsErr err = bond_setup(e, argv, 0, 2, 3, argc, &b); if (err) return nv_err(err); return nv_num(b.E); }
+FN(f_coupdaybs) { Bond b = {0}; NsErr err = bond_setup(e, argv, 0, 2, 3, argc, &b); if (err) return nv_err(err); return nv_num(b.A); }
+FN(f_coupdaysnc) { Bond b = {0}; NsErr err = bond_setup(e, argv, 0, 2, 3, argc, &b); if (err) return nv_err(err); return nv_num(b.DSC); }
 
 static double bond_price(const Bond *b, double rate, double yld, double red)
 {
@@ -698,7 +698,7 @@ static double bond_price(const Bond *b, double rate, double yld, double red)
 
 FN(f_price)
 {
-    Bond b;
+    Bond b = {0};
     NsErr err = bond_setup(e, argv, 0, 5, 6, argc, &b);
     if (err) return nv_err(err);
     NUM(2, rate);
@@ -710,7 +710,7 @@ FN(f_price)
 
 FN(f_yield)
 {
-    Bond b;
+    Bond b = {0};
     NsErr err = bond_setup(e, argv, 0, 5, 6, argc, &b);
     if (err) return nv_err(err);
     NUM(2, rate);
@@ -737,12 +737,12 @@ static double macaulay(const Bond *b, double cpn_rate, double yld)
         num += t * pv;
         den += pv;
     }
-    return num / den / f;
+    return den == 0 ? NAN : num / den / f;
 }
 
 FN(f_duration)
 {
-    Bond b;
+    Bond b = {0};
     NsErr err = bond_setup(e, argv, 0, 4, 5, argc, &b);
     if (err) return nv_err(err);
     NUM(2, cpn);
@@ -753,7 +753,7 @@ FN(f_duration)
 
 FN(f_mduration)
 {
-    Bond b;
+    Bond b = {0};
     NsErr err = bond_setup(e, argv, 0, 4, 5, argc, &b);
     if (err) return nv_err(err);
     NUM(2, cpn);

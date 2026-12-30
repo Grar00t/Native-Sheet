@@ -1033,7 +1033,8 @@ static void fill_line(NsBook *b, NsSheet *s, Line *ln, const uint32_t *tr, const
 {
     NsArena arena = {0};
     int n = ln->n;
-    bool all_num = n > 0, any_formula = false;
+    if (n <= 0) return;
+    bool all_num = true, any_formula = false;
     for (int i = 0; i < n; i++) {
         if (ln->vals[i].t != NV_NUM) all_num = false;
         if (ln->formula[i]) any_formula = true;

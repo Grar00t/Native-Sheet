@@ -273,10 +273,25 @@ static int field_index(Pivot *p, const char *name)
 
 static void key_of(char *buf, size_t cap, const uint32_t *rt, int rd, const uint32_t *ct, int cd)
 {
-    size_t n = (size_t)snprintf(buf, cap, "R%d:", rd);
-    for (int i = 0; i < rd && n < cap; i++) n += (size_t)snprintf(buf + n, cap - n, "%u,", rt[i]);
-    if (n < cap) n += (size_t)snprintf(buf + n, cap - n, "|C%d:", cd);
-    for (int i = 0; i < cd && n < cap; i++) n += (size_t)snprintf(buf + n, cap - n, "%u,", ct[i]);
+    if (!cap) return;
+    size_t n = 0;
+    int w = snprintf(buf, cap, "R%d:", rd);
+    if (w < 0) { buf[0] = 0; return; }
+    n = (size_t)w < cap ? (size_t)w : cap - 1;
+    for (int i = 0; rt && i < rd && n + 1 < cap; i++) {
+        w = snprintf(buf + n, cap - n, "%u,", rt[i]);
+        if (w < 0) break;
+        n = n + (size_t)w < cap ? n + (size_t)w : cap - 1;
+    }
+    if (n + 1 < cap) {
+        w = snprintf(buf + n, cap - n, "|C%d:", cd);
+        if (w > 0) n = n + (size_t)w < cap ? n + (size_t)w : cap - 1;
+    }
+    for (int i = 0; ct && i < cd && n + 1 < cap; i++) {
+        w = snprintf(buf + n, cap - n, "%u,", ct[i]);
+        if (w < 0) break;
+        n = n + (size_t)w < cap ? n + (size_t)w : cap - 1;
+    }
 }
 
 static size_t acc_slot(Pivot *p, const uint32_t *rt, int rd, const uint32_t *ct, int cd, bool create)
@@ -676,7 +691,7 @@ bool ns_pivot_refresh(NsBook *b, NsJson *spec, char *err, size_t errlen)
 
     /* Aggregate. */
     NsJson *filters = nj_get(spec, "filters");
-    uint32_t rt[8], ct[8];
+    uint32_t rt[8] = {0}, ct[8] = {0};
     size_t records = 0;
     for (uint32_t r = p->area.r1 + 1; r <= p->area.r2; r++) {
         bool any = false;

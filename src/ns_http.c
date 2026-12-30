@@ -124,6 +124,29 @@ int ns_http_listen(const char *host, int port, int *bound_port, char *err, size_
 
 /* ---- request parsing ---- */
 
+static bool headers_well_formed(const char *hdr, size_t len)
+{
+    const char *p = hdr, *end = hdr + len;
+    /* Skip the request line. */
+    while (p < end && *p != '\n') p++;
+    while (p < end) {
+        p++;
+        const char *line = p;
+        while (p < end && *p != '\n') p++;
+        size_t ll = (size_t)(p - line);
+        if (ll && line[ll - 1] == '\r') ll--;
+        if (ll == 0) break; /* terminating blank line */
+        const char *colon = memchr(line, ':', ll);
+        if (!colon || colon == line) return false;
+        /* RFC 9112 §5.1: no whitespace or control chars in field-name before ':'. */
+        for (const char *q = line; q < colon; q++) {
+            unsigned char ch = (unsigned char)*q;
+            if (ch <= 0x20 || ch >= 0x7f) return false;
+        }
+    }
+    return true;
+}
+
 static size_t header_count(const char *hdr, size_t len, const char *name)
 {
     size_t nl = strlen(name), count = 0;
@@ -157,7 +180,10 @@ static bool header_value(const char *hdr, size_t len, const char *name, char *ou
             size_t vl = ll - nl - 1;
             while (vl && (*v == ' ' || *v == '\t')) { v++; vl--; }
             while (vl && (v[vl - 1] == ' ' || v[vl - 1] == '\t')) vl--;
-            if (vl >= cap) vl = cap - 1;
+            if (vl >= cap) {
+                if (cap) out[0] = 0;
+                return false;
+            }
             memcpy(out, v, vl);
             out[vl] = 0;
             return true;
@@ -201,13 +227,19 @@ static bool parse_request(Conn *c, NsHttpRequest *req, int *status)
     memset(req, 0, sizeof *req);
     const char *h = c->in.data;
     size_t hl = c->header_len;
-    const char *sp1 = memchr(h, ' ', hl);
-    if (!sp1 || sp1 - h >= (long)sizeof req->method) { *status = 400; return false; }
+    const char *nl = memchr(h, '\n', hl);
+    if (!nl) { *status = 400; return false; }
+    size_t rll = (size_t)(nl - h);
+    if (rll && h[rll - 1] == '\r') rll--;
+    const char *sp1 = memchr(h, ' ', rll);
+    if (!sp1 || sp1 == h || sp1 - h >= (long)sizeof req->method) { *status = 400; return false; }
     memcpy(req->method, h, (size_t)(sp1 - h));
     const char *target = sp1 + 1;
-    const char *sp2 = memchr(target, ' ', hl - (size_t)(target - h));
-    if (!sp2) { *status = 400; return false; }
-    if ((size_t)(h + hl - sp2) < 9 || strncmp(sp2 + 1, "HTTP/1.", 7) != 0) { *status = 400; return false; }
+    const char *sp2 = memchr(target, ' ', rll - (size_t)(target - h));
+    if (!sp2 || sp2 == target) { *status = 400; return false; }
+    const char *ver = sp2 + 1;
+    size_t vlen = rll - (size_t)(ver - h);
+    if (vlen != 8 || strncmp(ver, "HTTP/1.", 7) != 0 || (ver[7] != '0' && ver[7] != '1')) { *status = 400; return false; }
     const char *q = memchr(target, '?', (size_t)(sp2 - target));
     size_t plen = (size_t)((q ? q : sp2) - target);
     if (!url_decode(target, plen, req->path, sizeof req->path)) { *status = 400; return false; }
@@ -217,8 +249,10 @@ static bool parse_request(Conn *c, NsHttpRequest *req, int *status)
         memcpy(req->query, q + 1, ql);
         req->query[ql] = 0;
     }
-    header_value(h, hl, "Host", req->host, sizeof req->host);
-    header_value(h, hl, "Origin", req->origin, sizeof req->origin);
+    if (header_count(h, hl, "Host") != 1) { *status = 400; return false; }
+    if (!header_value(h, hl, "Host", req->host, sizeof req->host)) { *status = 400; return false; }
+    if (header_count(h, hl, "Origin") > 1) { *status = 400; return false; }
+    if (header_count(h, hl, "Origin") == 1 && !header_value(h, hl, "Origin", req->origin, sizeof req->origin)) { *status = 400; return false; }
     header_value(h, hl, "X-NS-Token", req->token, sizeof req->token);
     header_value(h, hl, "Content-Type", req->ctype, sizeof req->ctype);
     req->body = c->in.data + c->header_len;
@@ -307,16 +341,27 @@ static bool request_ready(Conn *c)
             return false;
         }
         c->header_len = (size_t)(end - c->in.data);
+        if (c->header_len > NS_HTTP_MAX_HEADER) {
+            simple_error(c, 431, "request header too large");
+            return false;
+        }
+        if (!headers_well_formed(c->in.data, c->header_len)) {
+            simple_error(c, 400, "malformed request headers");
+            return false;
+        }
         char v[64];
-        if (header_value(c->in.data, c->header_len, "Transfer-Encoding", v, sizeof v)) {
+        if (header_count(c->in.data, c->header_len, "Transfer-Encoding") > 0) {
             simple_error(c, 501, "chunked request bodies are not supported");
             return false;
         }
         c->body_len = 0;
         size_t cl_count = header_count(c->in.data, c->header_len, "Content-Length");
         if (cl_count > 1) { simple_error(c, 400, "duplicate Content-Length header"); return false; }
-        if (cl_count == 1 && header_value(c->in.data, c->header_len, "Content-Length", v, sizeof v)) {
-            if (!v[0]) { simple_error(c, 400, "invalid Content-Length header"); return false; }
+        if (cl_count == 1) {
+            if (!header_value(c->in.data, c->header_len, "Content-Length", v, sizeof v) || !v[0]) {
+                simple_error(c, 400, "invalid Content-Length header");
+                return false;
+            }
             for (const char *p = v; *p; p++) {
                 if (!isdigit((unsigned char)*p)) { simple_error(c, 400, "invalid Content-Length header"); return false; }
             }
@@ -331,7 +376,15 @@ static bool request_ready(Conn *c)
         if (header_value(c->in.data, c->header_len, "Connection", v, sizeof v) && !ns_stricmp(v, "close")) c->keep_alive = false;
         /* HTTP/1.0 closes unless asked otherwise. */
         const char *nl = memchr(c->in.data, '\n', c->header_len);
-        if (nl && nl - c->in.data >= 9 && !strncmp(nl - 4, "1.0", 3)) c->keep_alive = false;
+        if (nl) {
+            size_t rll = (size_t)(nl - c->in.data);
+            if (rll && c->in.data[rll - 1] == '\r') rll--;
+            if (rll >= 8 && !strncmp(c->in.data + rll - 8, "HTTP/1.0", 8)) c->keep_alive = false;
+        }
+    }
+    if (c->in.len > c->header_len + c->body_len + NS_HTTP_MAX_HEADER) {
+        simple_error(c, 413, "request body too large");
+        return false;
     }
     return c->in.len >= c->header_len + c->body_len;
 }

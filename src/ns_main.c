@@ -1,13 +1,15 @@
 /* Command line entry point: starts the local server and opens the browser,
  * or runs one of the batch subcommands. */
 #ifndef _WIN32
-#define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700
 #else
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include "ns_app.h"
 
 #include <ctype.h>
+#include <errno.h>
+#include <limits.h>
 #include <signal.h>
 #include <time.h>
 
@@ -15,6 +17,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #else
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -69,7 +72,9 @@ static bool host_ok(const Server *sv, const char *host)
     snprintf(a, sizeof a, "127.0.0.1:%d", sv->port);
     snprintf(b, sizeof b, "localhost:%d", sv->port);
     snprintf(c, sizeof c, "[::1]:%d", sv->port);
-    return !strcmp(host, a) || !ns_stricmp(host, b) || !strcmp(host, c);
+    if (!strcmp(host, a) || !ns_stricmp(host, b) || !strcmp(host, c)) return true;
+    if (sv->port == 80) return !strcmp(host, "127.0.0.1") || !ns_stricmp(host, "localhost") || !strcmp(host, "[::1]");
+    return false;
 }
 
 static bool origin_ok(const Server *sv, const char *origin)
@@ -106,37 +111,48 @@ static void json_error(NsResponse *r, int status, const char *msg)
     nsb_putc(&r->body, '}');
 }
 
-static bool query_param(const char *q, const char *key, char *out, size_t cap)
+/* Returns 1 if found and decoded cleanly, 0 if absent, -1 if malformed (e.g., %00 or overflow). */
+static int query_param(const char *q, const char *key, char *out, size_t cap)
 {
     size_t kl = strlen(key);
     for (const char *p = q; *p;) {
         const char *amp = strchr(p, '&');
         size_t len = amp ? (size_t)(amp - p) : strlen(p);
         if (len > kl && p[kl] == '=' && !strncmp(p, key, kl)) {
-            size_t o = 0;
-            for (size_t i = kl + 1; i < len && o + 1 < cap; i++) {
+            NsBuf tmp = {0};
+            for (size_t i = kl + 1; i < len; i++) {
                 char ch = p[i];
                 if (ch == '+') ch = ' ';
-                else if (ch == '%' && i + 2 < len && isxdigit((unsigned char)p[i + 1]) && isxdigit((unsigned char)p[i + 2])) {
+                else if (ch == '%') {
+                    if (i + 2 >= len || !isxdigit((unsigned char)p[i + 1]) || !isxdigit((unsigned char)p[i + 2])) {
+                        nsb_free(&tmp);
+                        return -1;
+                    }
                     char hx[3] = {p[i + 1], p[i + 2], 0};
                     long v = strtol(hx, NULL, 16);
-                    if (v == 0) return false;
+                    if (v == 0) { nsb_free(&tmp); return -1; }
                     ch = (char)v;
                     i += 2;
                 }
-                out[o++] = ch;
+                if (tmp.len + 1 >= cap) { nsb_free(&tmp); return -1; }
+                nsb_putc(&tmp, ch);
             }
-            out[o] = 0;
-            return true;
+            if (cap) {
+                if (tmp.len) memcpy(out, tmp.data, tmp.len);
+                out[tmp.len] = 0;
+            }
+            nsb_free(&tmp);
+            return 1;
         }
         if (!amp) break;
         p = amp + 1;
     }
-    return false;
+    return 0;
 }
 
 static void serve_static(Server *sv, const char *path, NsResponse *r)
 {
+    if (path[0] != '/') { json_error(r, 404, "not found"); return; }
     if (!strcmp(path, "/")) path = "/index.html";
     /* Only plain relative names: letters, digits, '-', '_', '.', '/'. */
     for (const char *p = path; *p; p++) {
@@ -148,8 +164,23 @@ static void serve_static(Server *sv, const char *path, NsResponse *r)
         char full[2048];
         int n = snprintf(full, sizeof full, "%s%s", sv->ui_dir, path);
         if (n < 0 || (size_t)n >= sizeof full) { json_error(r, 404, "not found"); return; }
+#ifndef _WIN32
+        char root_real[PATH_MAX], file_real[PATH_MAX];
+        if (!realpath(sv->ui_dir, root_real) || !realpath(full, file_real)) { json_error(r, 404, "not found"); return; }
+        size_t rlen = strlen(root_real);
+        if (strncmp(file_real, root_real, rlen) != 0 ||
+            (file_real[rlen] != '/' && !(rlen == 1 && root_real[0] == '/'))) {
+            json_error(r, 404, "not found");
+            return;
+        }
+        struct stat st;
+        if (stat(file_real, &st) != 0 || !S_ISREG(st.st_mode)) { json_error(r, 404, "not found"); return; }
+        const char *read_path = file_real;
+#else
+        const char *read_path = full;
+#endif
         size_t len;
-        char *data = ns_read_file(full, &len);
+        char *data = ns_read_file(read_path, &len);
         if (!data) { json_error(r, 404, "not found"); return; }
         nsb_put(&r->body, data, len);
         free(data);
@@ -181,7 +212,9 @@ static void handle(void *ctx, const NsHttpRequest *req, NsResponse *r)
     const char *cmd = req->path + 5;
     if (!strcmp(cmd, "upload")) {
         char name[512] = "Book1.xlsx", err[512];
-        query_param(req->query, "name", name, sizeof name);
+        int qp = query_param(req->query, "name", name, sizeof name);
+        if (qp < 0) { json_error(r, 400, "invalid upload name"); return; }
+        if (!name[0]) memcpy(name, "Book1.xlsx", 11);
         if (!ns_app_load_bytes(app, (const uint8_t *)req->body, req->body_len, name, err, sizeof err)) { json_error(r, 400, err); return; }
         r->status = 200;
         r->ctype = "application/json; charset=utf-8";
@@ -190,7 +223,9 @@ static void handle(void *ctx, const NsHttpRequest *req, NsResponse *r)
     }
     if (!strcmp(cmd, "download")) {
         char fmt[16] = "xlsx", err[512];
-        if (query_param(req->query, "format", fmt, sizeof fmt) && !fmt[0]) memcpy(fmt, "xlsx", 5);
+        int qp = query_param(req->query, "format", fmt, sizeof fmt);
+        if (qp < 0) { json_error(r, 400, "unsupported download format"); return; }
+        if (qp == 1 && !fmt[0]) memcpy(fmt, "xlsx", 5);
         const char *ext;
         if (!strcmp(fmt, "xlsx")) ext = "xlsx";
         else if (!strcmp(fmt, "csv")) ext = "csv";
@@ -238,21 +273,24 @@ static void recovery_path(Server *sv)
     if (!tmp) tmp = "/tmp";
     unsigned char rnd[8];
     char hex[17];
-    if (!ns_os_random_bytes(rnd, sizeof rnd)) memset(rnd, 0x5a, sizeof rnd);
+    if (!ns_os_random_bytes(rnd, sizeof rnd))
+        for (size_t i = 0; i < sizeof rnd; i++) rnd[i] = (unsigned char)ns_random_u64();
     ns_hex(rnd, sizeof rnd, hex);
     snprintf(sv->recover_path, sizeof sv->recover_path, "%s/native-sheet-recovered-%lld-%s.xlsx", tmp, (long long)ns_unix_time(), hex);
 }
 
-static void write_recovery(Server *sv)
+static bool write_recovery(Server *sv)
 {
     NsApp *app = sv->app;
-    if (!app->dirty) return;
+    if (!app->dirty) return false;
     NsBuf out = {0};
     char err[256];
     ns_recalc(app->book, true);
-    if (ns_xlsx_write(app->book, &out, err, sizeof err) && ns_write_file_atomic_private(sv->recover_path, out.data, out.len))
-        sv->last_recover = ns_unix_time();
+    bool ok = ns_xlsx_write(app->book, &out, err, sizeof err) &&
+              ns_write_file_atomic_private(sv->recover_path, out.data, out.len);
+    if (ok) sv->last_recover = ns_unix_time();
     nsb_free(&out);
+    return ok;
 }
 
 static void on_idle(void *ctx)
@@ -338,6 +376,18 @@ static int cmd_functions(void)
     return 0;
 }
 
+static bool parse_port(const char *s, int *out)
+{
+    if (!s || !*s) return false;
+    for (const char *p = s; *p; p++) if (!isdigit((unsigned char)*p)) return false;
+    errno = 0;
+    char *end = NULL;
+    long v = strtol(s, &end, 10);
+    if (errno == ERANGE || !end || *end != 0 || v < 0 || v > 65535) return false;
+    *out = (int)v;
+    return true;
+}
+
 int main(int argc, char **argv)
 {
     ns_random_seed_os();
@@ -361,11 +411,18 @@ int main(int argc, char **argv)
     int port = 0;
     bool browser = true;
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--port") && i + 1 < argc) port = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--host") && i + 1 < argc) host = argv[++i];
-        else if (!strcmp(argv[i], "--ui-dir") && i + 1 < argc) ui_dir = argv[++i];
-        else if (!strcmp(argv[i], "--user") && i + 1 < argc) user = argv[++i];
-        else if (!strcmp(argv[i], "--no-browser")) browser = false;
+        if (!strcmp(argv[i], "--port")) {
+            if (i + 1 >= argc || !parse_port(argv[++i], &port)) { fprintf(stderr, "error: invalid port\n"); return 64; }
+        } else if (!strcmp(argv[i], "--host")) {
+            if (i + 1 >= argc) { fprintf(stderr, "error: --host requires an address\n"); return 64; }
+            host = argv[++i];
+        } else if (!strcmp(argv[i], "--ui-dir")) {
+            if (i + 1 >= argc) { fprintf(stderr, "error: --ui-dir requires a directory\n"); return 64; }
+            ui_dir = argv[++i];
+        } else if (!strcmp(argv[i], "--user")) {
+            if (i + 1 >= argc) { fprintf(stderr, "error: --user requires a name\n"); return 64; }
+            user = argv[++i];
+        } else if (!strcmp(argv[i], "--no-browser")) browser = false;
         else if (argv[i][0] == '-') { fprintf(stderr, "unknown option %s\n", argv[i]); usage(stderr); return 64; }
         else file = argv[i];
     }
@@ -373,7 +430,6 @@ int main(int argc, char **argv)
         fprintf(stderr, "error: the server only listens on loopback addresses (127.0.0.1 or ::1)\n");
         return 64;
     }
-    if (port < 0 || port > 65535) { fprintf(stderr, "error: invalid port\n"); return 64; }
     Server sv;
     memset(&sv, 0, sizeof sv);
     sv.app = ns_app_new();
@@ -412,9 +468,8 @@ int main(int argc, char **argv)
     fflush(stdout);
     if (browser) open_browser(url);
     ns_http_serve(fd, handle, on_idle, &sv, &g_stop);
-    if (sv.app->dirty) {
-        write_recovery(&sv);
-        if (sv.last_recover > 0) fprintf(stderr, "Unsaved changes were written to %s\n", sv.recover_path);
+    if (sv.app->dirty && write_recovery(&sv)) {
+        fprintf(stderr, "Unsaved changes were written to %s\n", sv.recover_path);
     }
     ns_app_free(sv.app);
     return 0;

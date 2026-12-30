@@ -735,15 +735,17 @@ static bool step(NsBook *b, const NsJson *st, QT *t, int depth, char *err, size_
                 NsJson *orow = nj_arr();
                 for (size_t i = 0; i < nk; i++) nj_push(orow, nj_clone(cell_at(row, kc[i])));
                 nj_push(out, orow);
-                if (ngroups * na > cap) {
-                    size_t nc = NS_MAX(cap * 2, ngroups * na + 16);
-                    acc = ns_realloc(acc, sizeof(QAgg) * nc);
-                    cap = nc;
+                if (na > 0) {
+                    if (ngroups * na > cap) {
+                        size_t nc = NS_MAX(cap * 2, ngroups * na + 16);
+                        acc = ns_realloc(acc, sizeof(QAgg) * nc);
+                        cap = nc;
+                    }
+                    memset(&acc[g * na], 0, sizeof(QAgg) * na);
                 }
-                memset(&acc[g * na], 0, sizeof(QAgg) * na);
             }
             nsb_free(&key);
-            for (size_t i = 0; i < na; i++) {
+            for (size_t i = 0; acc && i < na; i++) {
                 QAgg *a = &acc[g * na + i];
                 a->count++;
                 if (ac[i] < 0) continue;
