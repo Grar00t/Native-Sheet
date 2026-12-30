@@ -43,8 +43,25 @@ static void decode(NsBuf *out, const char *s, size_t len)
         else if (n == 4 && !memcmp(ent, "quot", 4)) nsb_putc(out, '"');
         else if (n == 4 && !memcmp(ent, "apos", 4)) nsb_putc(out, '\'');
         else if (n > 1 && ent[0] == '#') {
-            unsigned long cp = ent[1] == 'x' || ent[1] == 'X' ? strtoul(ent + 2, NULL, 16) : strtoul(ent + 1, NULL, 10);
-            nsb_put_utf8(out, (uint32_t)cp);
+            bool hex = ent[1] == 'x' || ent[1] == 'X';
+            size_t start = hex ? 2 : 1;
+            uint32_t cp = 0;
+            bool ok = start < n;
+            for (size_t k = start; k < n && ok; k++) {
+                unsigned char ch = (unsigned char)ent[k];
+                uint32_t d;
+                if (ch >= '0' && ch <= '9') d = (uint32_t)(ch - '0');
+                else if (hex && ch >= 'a' && ch <= 'f') d = (uint32_t)(ch - 'a' + 10);
+                else if (hex && ch >= 'A' && ch <= 'F') d = (uint32_t)(ch - 'A' + 10);
+                else { ok = false; break; }
+                cp = cp * (hex ? 16u : 10u) + d;
+                if (cp > 0x10FFFFu) { ok = false; break; }
+            }
+            bool xml_ok = ok && ((cp == 0x09u || cp == 0x0Au || cp == 0x0Du) ||
+                                 (cp >= 0x20u && cp <= 0xD7FFu) ||
+                                 (cp >= 0xE000u && cp <= 0x10FFFFu));
+            if (xml_ok) nsb_put_utf8(out, cp);
+            else nsb_put(out, s + i, j - i + 1);
         } else {
             nsb_put(out, s + i, j - i + 1);
         }

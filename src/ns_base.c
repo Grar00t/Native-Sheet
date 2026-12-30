@@ -577,16 +577,27 @@ char *ns_read_file(const char *path, size_t *len)
     return nsb_detach(&b);
 }
 
-bool ns_write_file_atomic(const char *path, const void *data, size_t len)
+static bool write_file_atomic_impl(const char *path, const void *data, size_t len, bool private_mode)
 {
     NsBuf tmp = {0};
     unsigned char rnd[6];
     if (!ns_os_random_bytes(rnd, sizeof rnd)) memset(rnd, 0x5a, sizeof rnd);
     nsb_printf(&tmp, "%s.%02x%02x%02x%02x%02x%02x.tmp", path, rnd[0], rnd[1], rnd[2], rnd[3], rnd[4], rnd[5]);
+#if defined(_WIN32)
+    (void)private_mode;
     FILE *f = fopen(tmp.data, "wb");
     if (!f) { nsb_free(&tmp); return false; }
+#else
+    int fd = open(tmp.data, O_WRONLY | O_CREAT | O_EXCL, private_mode ? 0600 : 0666);
+    if (fd < 0) { nsb_free(&tmp); return false; }
+    FILE *f = fdopen(fd, "wb");
+    if (!f) { close(fd); remove(tmp.data); nsb_free(&tmp); return false; }
+#endif
     bool ok = fwrite(data, 1, len, f) == len;
     ok = (fflush(f) == 0) && ok;
+#if !defined(_WIN32)
+    if (ok) ok = fsync(fileno(f)) == 0;
+#endif
     ok = (fclose(f) == 0) && ok;
     if (ok) {
 #if defined(_WIN32)
@@ -598,6 +609,16 @@ bool ns_write_file_atomic(const char *path, const void *data, size_t len)
     if (!ok) remove(tmp.data);
     nsb_free(&tmp);
     return ok;
+}
+
+bool ns_write_file_atomic(const char *path, const void *data, size_t len)
+{
+    return write_file_atomic_impl(path, data, len, false);
+}
+
+bool ns_write_file_atomic_private(const char *path, const void *data, size_t len)
+{
+    return write_file_atomic_impl(path, data, len, true);
 }
 
 uint64_t ns_hash_bytes(const void *p, size_t n)

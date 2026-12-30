@@ -117,9 +117,11 @@ static bool query_param(const char *q, const char *key, char *out, size_t cap)
             for (size_t i = kl + 1; i < len && o + 1 < cap; i++) {
                 char ch = p[i];
                 if (ch == '+') ch = ' ';
-                else if (ch == '%' && i + 2 < len) {
+                else if (ch == '%' && i + 2 < len && isxdigit((unsigned char)p[i + 1]) && isxdigit((unsigned char)p[i + 2])) {
                     char hx[3] = {p[i + 1], p[i + 2], 0};
-                    ch = (char)strtol(hx, NULL, 16);
+                    long v = strtol(hx, NULL, 16);
+                    if (v == 0) return false;
+                    ch = (char)v;
                     i += 2;
                 }
                 out[o++] = ch;
@@ -144,7 +146,8 @@ static void serve_static(Server *sv, const char *path, NsResponse *r)
     if (strstr(path, "..") || strstr(path, "//")) { json_error(r, 404, "not found"); return; }
     if (sv->ui_dir) {
         char full[2048];
-        snprintf(full, sizeof full, "%s%s", sv->ui_dir, path);
+        int n = snprintf(full, sizeof full, "%s%s", sv->ui_dir, path);
+        if (n < 0 || (size_t)n >= sizeof full) { json_error(r, 404, "not found"); return; }
         size_t len;
         char *data = ns_read_file(full, &len);
         if (!data) { json_error(r, 404, "not found"); return; }
@@ -187,14 +190,19 @@ static void handle(void *ctx, const NsHttpRequest *req, NsResponse *r)
     }
     if (!strcmp(cmd, "download")) {
         char fmt[16] = "xlsx", err[512];
-        query_param(req->query, "format", fmt, sizeof fmt);
+        if (query_param(req->query, "format", fmt, sizeof fmt) && !fmt[0]) memcpy(fmt, "xlsx", 5);
+        const char *ext;
+        if (!strcmp(fmt, "xlsx")) ext = "xlsx";
+        else if (!strcmp(fmt, "csv")) ext = "csv";
+        else if (!strcmp(fmt, "tsv")) ext = "tsv";
+        else { json_error(r, 400, "unsupported download format"); return; }
         NsBuf out = {0};
-        if (!strcmp(fmt, "csv") || !strcmp(fmt, "tsv")) {
+        if (ext[0] == 'c' || ext[0] == 't') {
             size_t len;
-            char *csv = ns_csv_export(app->book, app->book->sheets[app->book->active], fmt[0] == 'c' ? ',' : '\t', &len);
+            char *csv = ns_csv_export(app->book, app->book->sheets[app->book->active], ext[0] == 'c' ? ',' : '\t', &len);
             nsb_put(&out, csv, len);
             free(csv);
-            r->ctype = fmt[0] == 'c' ? "text/csv; charset=utf-8" : "text/tab-separated-values; charset=utf-8";
+            r->ctype = ext[0] == 'c' ? "text/csv; charset=utf-8" : "text/tab-separated-values; charset=utf-8";
         } else {
             ns_recalc(app->book, true);
             if (!ns_xlsx_write(app->book, &out, err, sizeof err)) { nsb_free(&out); json_error(r, 500, err); return; }
@@ -206,7 +214,7 @@ static void handle(void *ctx, const NsHttpRequest *req, NsResponse *r)
         for (const char *p = app->title; *p && k + 1 < sizeof safe; p++)
             safe[k++] = (isalnum((unsigned char)*p) || *p == '-' || *p == '_' || *p == ' ' || *p == '.') ? *p : '_';
         safe[k] = 0;
-        snprintf(r->disposition, sizeof r->disposition, "attachment; filename=\"%s.%s\"", k ? safe : "Book1", fmt);
+        snprintf(r->disposition, sizeof r->disposition, "attachment; filename=\"%s.%s\"", k ? safe : "Book1", ext);
         r->body = out;
         r->status = 200;
         return;
@@ -228,7 +236,11 @@ static void recovery_path(Server *sv)
     if (!tmp) tmp = getenv("TEMP");
 #endif
     if (!tmp) tmp = "/tmp";
-    snprintf(sv->recover_path, sizeof sv->recover_path, "%s/native-sheet-recovered-%lld.xlsx", tmp, (long long)ns_unix_time());
+    unsigned char rnd[8];
+    char hex[17];
+    if (!ns_os_random_bytes(rnd, sizeof rnd)) memset(rnd, 0x5a, sizeof rnd);
+    ns_hex(rnd, sizeof rnd, hex);
+    snprintf(sv->recover_path, sizeof sv->recover_path, "%s/native-sheet-recovered-%lld-%s.xlsx", tmp, (long long)ns_unix_time(), hex);
 }
 
 static void write_recovery(Server *sv)
@@ -238,7 +250,7 @@ static void write_recovery(Server *sv)
     NsBuf out = {0};
     char err[256];
     ns_recalc(app->book, true);
-    if (ns_xlsx_write(app->book, &out, err, sizeof err) && ns_write_file_atomic(sv->recover_path, out.data, out.len))
+    if (ns_xlsx_write(app->book, &out, err, sizeof err) && ns_write_file_atomic_private(sv->recover_path, out.data, out.len))
         sv->last_recover = ns_unix_time();
     nsb_free(&out);
 }
@@ -283,7 +295,7 @@ static int cmd_eval(const char *formula)
     NsArena a = {0};
     bool ok;
     NsValue v = ns_eval_text(b, b->sheets[0], 0, 0, formula, &a, &ok);
-    if (!ok) { fprintf(stderr, "error: the formula cannot be parsed\n"); ns_book_free(b); return 1; }
+    if (!ok) { fprintf(stderr, "error: the formula cannot be parsed\n"); ns_arena_free(&a); ns_book_free(b); return 1; }
     if (v.t == NV_ARR) {
         for (uint32_t r = 0; r < v.a->rows; r++) {
             for (uint32_t c = 0; c < v.a->cols; c++) {

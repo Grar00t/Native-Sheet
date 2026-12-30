@@ -39,7 +39,7 @@ bool ns_zip_open(NsZipReader *z, const uint8_t *data, size_t len, char *err, siz
         e->usize = rd32(data + p + 24);
         size_t nlen = rd16(data + p + 28), xlen = rd16(data + p + 30), clen = rd16(data + p + 32);
         e->local_offset = rd32(data + p + 42);
-        if (p + 46 + nlen > cd_off + cd_size) { fail(err, errlen, "corrupt ZIP file name"); ns_zip_close(z); return false; }
+        if (nlen + xlen + clen > (cd_off + cd_size) - (p + 46)) { fail(err, errlen, "corrupt ZIP directory entry"); ns_zip_close(z); return false; }
         if (flags & 1) { fail(err, errlen, "encrypted ZIP entries are not supported"); ns_zip_close(z); return false; }
         e->name = ns_strndup((const char *)data + p + 46, nlen);
         z->n++;

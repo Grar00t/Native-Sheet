@@ -31,6 +31,7 @@ static NsArea clip_area(NsBook *b, NsArea a)
 }
 
 /* Evaluates a worksheet formula and returns a number (NAN on error). */
+static double fx(NsBook *b, const char *fmt, ...) NS_FMT(2, 3);
 static double fx(NsBook *b, const char *fmt, ...)
 {
     char buf[2048];

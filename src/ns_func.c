@@ -134,7 +134,7 @@ NsErr ns_collect_numbers(NsEval *e, int argc, NsValue *argv, int mode, NumList *
 void ns_criteria_parse(NsEval *e, NsValue v, NsCriteria *c)
 {
     memset(c, 0, sizeof *c);
-    strcpy(c->op, "=");
+    memcpy(c->op, "=", 2);
     v = ns_scalar(e, v);
     if (v.t == NV_NUM) { c->is_num = true; c->num = v.n; return; }
     if (v.t == NV_BOOL) { c->is_bool = true; c->bval = v.b; return; }

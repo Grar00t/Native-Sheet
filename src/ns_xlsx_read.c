@@ -34,9 +34,9 @@ typedef struct {
     NsBuf       part;
 } Rd;
 
-static void rd_fail(Rd *r, const char *fmt, const char *a)
+static void rd_fail_part(Rd *r, const char *what, const char *a)
 {
-    if (r->err && !r->err[0]) snprintf(r->err, r->errlen, fmt, a ? a : "");
+    if (r->err && !r->err[0]) snprintf(r->err, r->errlen, "%s %s", what, a ? a : "");
 }
 
 /* ---- paths and relationships ---- */
@@ -520,7 +520,7 @@ static void read_sheet(Rd *r, NsSheet *s, const char *path)
     /* Relationships first: read_part reuses r->part. */
     Rels rels;
     read_rels(r, path, &rels);
-    if (!read_part(r, path)) { rd_fail(r, "missing worksheet %s", path); rels_free(&rels); return; }
+    if (!read_part(r, path)) { rd_fail_part(r, "missing worksheet", path); rels_free(&rels); return; }
     NsBuf xml = r->part;
     memset(&r->part, 0, sizeof r->part);
     NsXml x;

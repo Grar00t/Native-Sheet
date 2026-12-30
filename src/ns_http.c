@@ -9,6 +9,7 @@
 #endif
 #include "ns_app.h"
 
+#include <ctype.h>
 #include <errno.h>
 
 #ifdef _WIN32
@@ -96,6 +97,7 @@ int ns_http_listen(const char *host, int port, int *bound_port, char *err, size_
     sock_t fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
     if (fd == SOCK_BAD) { freeaddrinfo(res); snprintf(err, errlen, "cannot create a socket"); return -1; }
 #ifndef _WIN32
+    if (fd >= FD_SETSIZE) { freeaddrinfo(res); sock_close(fd); snprintf(err, errlen, "file descriptor exceeds select limit"); return -1; }
     int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof one);
 #else
@@ -121,6 +123,22 @@ int ns_http_listen(const char *host, int port, int *bound_port, char *err, size_
 }
 
 /* ---- request parsing ---- */
+
+static size_t header_count(const char *hdr, size_t len, const char *name)
+{
+    size_t nl = strlen(name), count = 0;
+    const char *p = hdr, *end = hdr + len;
+    while (p < end && *p != '\n') p++;
+    while (p < end) {
+        p++;
+        const char *line = p;
+        while (p < end && *p != '\n') p++;
+        size_t ll = (size_t)(p - line);
+        if (ll && line[ll - 1] == '\r') ll--;
+        if (ll > nl && line[nl] == ':' && ns_strcasecmp_n(line, nl, name, nl) == 0) count++;
+    }
+    return count;
+}
 
 static bool header_value(const char *hdr, size_t len, const char *name, char *out, size_t cap)
 {
@@ -295,10 +313,18 @@ static bool request_ready(Conn *c)
             return false;
         }
         c->body_len = 0;
-        if (header_value(c->in.data, c->header_len, "Content-Length", v, sizeof v)) {
+        size_t cl_count = header_count(c->in.data, c->header_len, "Content-Length");
+        if (cl_count > 1) { simple_error(c, 400, "duplicate Content-Length header"); return false; }
+        if (cl_count == 1 && header_value(c->in.data, c->header_len, "Content-Length", v, sizeof v)) {
+            if (!v[0]) { simple_error(c, 400, "invalid Content-Length header"); return false; }
+            for (const char *p = v; *p; p++) {
+                if (!isdigit((unsigned char)*p)) { simple_error(c, 400, "invalid Content-Length header"); return false; }
+            }
+            errno = 0;
             char *e;
             unsigned long long n = strtoull(v, &e, 10);
-            if (*e || n > NS_HTTP_MAX_BODY) { simple_error(c, 413, "request body too large"); return false; }
+            if (errno == ERANGE || *e) { simple_error(c, 413, "request body too large"); return false; }
+            if (n > NS_HTTP_MAX_BODY) { simple_error(c, 413, "request body too large"); return false; }
             c->body_len = (size_t)n;
         }
         c->keep_alive = true;
@@ -367,6 +393,9 @@ void ns_http_serve(int lfd, NsHttpHandler handler, NsHttpIdle idle, void *ctx, v
             for (;;) {
                 sock_t fd = accept(listener, NULL, NULL);
                 if (fd == SOCK_BAD) break;
+#ifndef _WIN32
+                if (fd >= FD_SETSIZE) { sock_close(fd); continue; }
+#endif
                 int slot = -1;
                 for (int i = 0; i < NS_HTTP_MAX_CONN; i++) if (conns[i].fd == SOCK_BAD) { slot = i; break; }
                 if (slot < 0) { sock_close(fd); continue; }
@@ -417,6 +446,39 @@ void ns_http_serve(int lfd, NsHttpHandler handler, NsHttpIdle idle, void *ctx, v
                 continue;
             }
             if (now - c->last > NS_HTTP_IDLE_SECS) conn_free(c);
+        }
+    }
+    /* Flush any already-queued responses (e.g., from /api/quit) before closing. */
+    double drain_end = ns_unix_time() + 1.0;
+    while (ns_unix_time() < drain_end) {
+        fd_set wr;
+        FD_ZERO(&wr);
+        sock_t maxfd = SOCK_BAD;
+        bool pending = false;
+        for (int i = 0; i < NS_HTTP_MAX_CONN; i++) {
+            Conn *c = &conns[i];
+            if (c->fd != SOCK_BAD && c->out.len > c->out_pos) {
+                FD_SET(c->fd, &wr);
+                if (maxfd == SOCK_BAD || c->fd > maxfd) maxfd = c->fd;
+                pending = true;
+            }
+        }
+        if (!pending) break;
+        struct timeval tv = {0, 100000};
+        int n = select((int)maxfd + 1, NULL, &wr, NULL, &tv);
+        if (n <= 0) {
+#ifndef _WIN32
+            if (n < 0 && errno == EINTR) continue;
+#endif
+            if (n < 0) break;
+            continue;
+        }
+        for (int i = 0; i < NS_HTTP_MAX_CONN; i++) {
+            Conn *c = &conns[i];
+            if (c->fd == SOCK_BAD || c->out.len <= c->out_pos || !FD_ISSET(c->fd, &wr)) continue;
+            long w = (long)send(c->fd, c->out.data + c->out_pos, (int)NS_MIN(c->out.len - c->out_pos, (size_t)1 << 30), 0);
+            if (w < 0 && !WOULD_BLOCK(sock_errno)) conn_free(c);
+            else if (w > 0) c->out_pos += (size_t)w;
         }
     }
     for (int i = 0; i < NS_HTTP_MAX_CONN; i++) if (conns[i].fd != SOCK_BAD) conn_free(&conns[i]);

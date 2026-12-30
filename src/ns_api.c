@@ -63,6 +63,7 @@ typedef struct {
 /* Helpers                                                                */
 /* ===================================================================== */
 
+static bool fail(Ctx *c, int status, const char *fmt, ...) NS_FMT(3, 4);
 static bool fail(Ctx *c, int status, const char *fmt, ...)
 {
     va_list ap;
@@ -3575,7 +3576,7 @@ static bool h_name(Ctx *c)
                 char *label = ns_cell_display(b, s, lr, lc, NULL);
                 /* Labels become names: spaces turn into underscores. */
                 for (char *p = label; *p; p++) if (*p == ' ' || *p == '-') *p = '_';
-                if (*label && isdigit((unsigned char)label[0])) { char *t = ns_alloc(strlen(label) + 2); t[0] = '_'; strcpy(t + 1, label); free(label); label = t; }
+                if (*label && isdigit((unsigned char)label[0])) { size_t ll = strlen(label); char *t = ns_alloc(ll + 2); t[0] = '_'; memcpy(t + 1, label, ll + 1); free(label); label = t; }
                 if (*label && ns_name_valid(label, strlen(label))) {
                     NsArea a = {s->id, by_col ? r.r1 + (pass == 0 ? 1 : 0) : r.r1 + i, by_col ? r.c1 + i : r.c1 + (pass == 1 ? 1 : 0),
                                 by_col ? r.r2 - (pass == 2 ? 1 : 0) : r.r1 + i, by_col ? r.c1 + i : r.c2 - (pass == 3 ? 1 : 0)};

@@ -21,6 +21,11 @@
 #define NS_MIN(a, b) ((a) < (b) ? (a) : (b))
 #define NS_MAX(a, b) ((a) > (b) ? (a) : (b))
 #define NS_COUNT(a) (sizeof(a) / sizeof((a)[0]))
+#if defined(__GNUC__) || defined(__clang__)
+#define NS_FMT(f, a) __attribute__((format(printf, f, a)))
+#else
+#define NS_FMT(f, a)
+#endif
 
 void *ns_alloc(size_t n);               /* zeroed */
 void *ns_realloc(void *p, size_t n);
@@ -46,8 +51,8 @@ void  nsb_reserve(NsBuf *b, size_t extra);
 void  nsb_put(NsBuf *b, const void *p, size_t n);
 void  nsb_puts(NsBuf *b, const char *s);
 void  nsb_putc(NsBuf *b, char c);
-void  nsb_printf(NsBuf *b, const char *fmt, ...);
-void  nsb_vprintf(NsBuf *b, const char *fmt, va_list ap);
+void  nsb_printf(NsBuf *b, const char *fmt, ...) NS_FMT(2, 3);
+void  nsb_vprintf(NsBuf *b, const char *fmt, va_list ap) NS_FMT(2, 0);
 void  nsb_put_utf8(NsBuf *b, uint32_t cp);
 void  nsb_clear(NsBuf *b);
 void  nsb_free(NsBuf *b);
@@ -113,6 +118,7 @@ void   ns_iso_timestamp(char out[32]); /* UTC, 2026-01-31T12:34:56Z */
 /* File helpers. Returns heap buffer (NUL terminated) or NULL. */
 char *ns_read_file(const char *path, size_t *len);
 bool  ns_write_file_atomic(const char *path, const void *data, size_t len);
+bool  ns_write_file_atomic_private(const char *path, const void *data, size_t len);
 
 uint64_t ns_hash_bytes(const void *p, size_t n); /* FNV-1a 64 */
 
